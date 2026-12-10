@@ -1,0 +1,160 @@
+# Seekspan architecture
+
+**Status** — Proposed design for v0.1.0. The repository contains the Flutter starter application. The components below describe the work ahead.
+
+## One index per device
+
+Each running app owns its file grants, index, identity and list of trusted peers. A local search works with the network disconnected. A federated search asks other running apps on the reachable LAN to search their own indexes. Only an explicit retrieval sends file bytes.
+
+```mermaid
+flowchart LR
+    subgraph A["Device A - Windows or Android"]
+        UI["Flutter UI"]
+        Query["Search coordinator"]
+        Scan["Manual scanner"]
+        Index[("Local SQLite index")]
+        Files["Storage adapter"]
+        Root["User-selected roots"]
+        Peer["Peer service"]
+        Transfer["Transfer manager"]
+        Trust["Device identity and grants"]
+        UI --> Scan
+        UI --> Query
+        UI --> Transfer
+        Scan --> Files
+        Scan --> Index
+        Files --> Root
+        Query --> Index
+        Query --> Peer
+        Peer --> Index
+        Peer --> Trust
+        Peer <--> Transfer
+        Transfer --> Files
+    end
+    subgraph B["Device B - same components"]
+        Other["Peer service"]
+        Data[("B's own index")]
+        Share["B's authorized files"]
+        Other --> Data
+        Other --> Share
+    end
+    Peer <-->|"Authenticated LAN traffic"| Other
+```
+
+The UI owns selection, consent, progress and cancellation. Dart services coordinate scans, searches and transfers. A platform adapter provides root selection, enumeration, metadata, stream access and destination creation. Kotlin or Windows C++ integrations are candidates where existing Flutter APIs fall short. Riverpod is a candidate for presenting service state to the UI. Package choices and the public interfaces require validation on both platforms.
+
+## Local files and permissions
+
+| Local concept | Responsibility |
+| --- | --- |
+| Root | Records a user's selected directory and the platform-specific access needed to reopen it. A new root is private by default. |
+| File entry | Stores an opaque device-local file ID, root ID, private locator, filename, search fields and available size and modification time. Treat missing optional metadata as unknown. |
+| File locator | On Windows, resolve through the selected directory and validate the opened object, including reparse points. On Android, retain the SAF tree grant and provider document reference. Enumerate and open through the provider. |
+| Peer grant | Binds a verified peer identity to permitted roots and operations. Enforce it at the device that owns the files, both when answering queries and when opening a file for transfer. |
+
+Paths, content URIs and private locators stay on the owning device. Persist a SAF grant only when the provider and returned flags allow it. Check the grant after restart and when opening the item. A revoked grant disables the root and prompts the owner to select it again. Removing a root withdraws it immediately and removes its index rows. Withdrawing a peer's sharing grant affects that peer's access while preserving the owner's local index. [Android SAF documentation](https://developer.android.com/training/data-storage/shared/documents-files)
+
+## Indexing workflow
+
+```mermaid
+flowchart TD
+    Select["Select a root or request refresh"] --> Access{"Root accessible?"}
+    Access -->|No| Disabled["Disable inaccessible root and report to user"]
+    Access -->|Yes| Walk["Worker recursively enumerates accessible entries"]
+    Walk --> Stage["Stage metadata in batches and record unreadable branches"]
+    Stage --> Finished{"Traversal finished?"}
+    Finished -->|Yes| Gaps["Identify confirmed removals and stale entries in gaps"]
+    Gaps --> Publish["Publish observations, removals and gaps in one transaction"]
+    Finished -->|Cancelled or interrupted| Discard["Discard unfinished generation and show scan status"]
+```
+
+Serialize refreshes per root and keep scan results separate from the active generation until publication. Treat removal of a root during a scan as a cancellation and reject a late publish for that root. Prune an unseen entry only where the scanner completed enumeration. Keep older entries in unreadable subtrees marked stale and out of results until a later successful refresh. This lets the owner search accessible siblings after a partial scan. After interruption, discard work in progress and query the previous published generation, subject to current grants.
+
+Enumerate metadata without loading file contents. Skip traversal through links or reparse points that could escape the selected tree, and guard against enumeration cycles. Keep filesystem work, large database writes, hashing and expensive parsing off the UI thread. Use bounded batches and coalesce progress updates so a large directory cannot flood the UI. [Flutter isolate guidance](https://docs.flutter.dev/perf/isolates)
+
+## Distributed search
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant A as Origin
+    participant L as Local index
+    participant B as Authorized peer
+    participant C as Another authorized peer
+    User->>A: Submit filename or extension query
+    par Local lookup
+        A->>L: Query active roots
+        L-->>A: Local matches
+    and Peer B
+        A->>B: Authenticated search
+        B->>B: Filter by current grants and query own index
+        B-->>A: Bounded match metadata
+    and Peer C
+        A->>C: Authenticated search
+        Note over A,C: Deadline expires without a response
+    end
+    A-->>User: Show available results and peer C timeout
+```
+
+Use the same filename and extension semantics for local and remote search. Parameterize database queries and treat the filename text as literal input. The baseline uses SQLite tables. FTS5 is a candidate for filename indexing where the deployed engine supports it and tests confirm equivalent matches. Apply each peer's scope before limiting results. [SQLite decision](adr/0002-use-sqlite.md)
+
+Query authorized online peers concurrently within a bounded fan-out and deadline. Associate each response with the current query and authenticated device, then merge on `(deviceId, fileId)`. Identical filenames on different devices remain distinct. Ignore late responses after cancellation or a new query. Remote results are transient. An unreachable peer's status stays visible alongside matches from devices that answered.
+
+## Device pairing
+
+```mermaid
+sequenceDiagram
+    actor Owner as User with both devices
+    participant A as Device A
+    participant B as Device B
+    Owner->>A: Open pairing
+    Owner->>B: Open pairing
+    A-->>Owner: Show A's own full public-key fingerprint
+    B-->>Owner: Show B's own full public-key fingerprint
+    Owner->>A: Enter or scan and approve B's fingerprint
+    Owner->>B: Enter or scan and approve A's fingerprint
+    A->>B: Start mutual TLS at the candidate endpoint using pending pins
+    B-->>A: Complete handshake only if both keys match
+    A->>B: Request pairing confirmation
+    B-->>A: Record pairing and acknowledge
+    A->>A: Record pairing after acknowledgement
+    Owner->>B: Choose roots and operations to share with A
+    A->>B: Open fresh pinned mutual TLS data connection
+```
+
+mDNS/DNS-SD and a manual address supply candidate endpoints. Neither grants trust. Users obtain each peer's full public-key fingerprint out of band and approve it on the other device before the pairing handshake. The restricted TLS exchange requires the keys matching those pending pins and accepts only pairing confirmation. Unused pending approvals expire. New data connections require mutually authenticated TLS with the expected trusted pin and a live check of that peer's grants. Revocation removes trust and grants locally, closes active sessions and cancels outstanding operations. A replacement device key requires fresh verification. [Proposed protocol](PROTOCOL.md) · [Threat model](THREAT_MODEL.md)
+
+## File transfer
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant R as Receiving device
+    participant S as Source device
+    participant D as Receiver storage
+    User->>R: Select remote file and local destination
+    R->>S: Request file by opaque ID over authenticated session
+    S->>S: Recheck peer grant, root and source handle
+    S-->>R: Transfer metadata with optional size
+    loop Until end of stream
+        S-->>R: Send next chunk and update source hash
+        R->>D: Stage bytes while counting and hashing
+        R-->>User: Report bytes received
+    end
+    S-->>R: Final SHA-256 digest over the streamed bytes
+    R->>R: Check framing, digest and size if supplied
+    alt Verified and destination write succeeds
+        R->>D: Publish verified file
+        R-->>User: Transfer complete
+    else Cancelled, failed or disconnected
+        R->>S: Stop stream if connected
+        R->>D: Clean up partial output
+        R-->>User: Report outcome and any cleanup needed
+    end
+```
+
+Either device can pull from the other when the source grants retrieval. The source resolves the opaque ID locally and validates the opened object against the authorized root. A search result alone cannot grant retrieval. Hash the actual bytes sent and fail the transfer if a source change is detected. The receiver checks message completion, the final digest and any declared size. Progress shows bytes received while the total is unknown.
+
+Stage incoming bytes and verify them before publishing. Create a new output unless the user explicitly chooses a supported atomic replacement. Where a SAF provider cannot safely replace an existing document, stage in app-private storage, then copy to a new document at the selected destination and check the final write. Handle insufficient staging space, cancellation and destination failures. Report any partial destination that the provider could not remove. Release handles on both ends. A retry starts a fresh transfer.
+
+Storage behavior, trust establishment, transport bindings and resource limits need validation on both target platforms. The [test and benchmark plan](TESTING.md) defines the evidence to collect.

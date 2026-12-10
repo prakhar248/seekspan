@@ -1,0 +1,32 @@
+# v0.1.0 scope and acceptance
+
+Seekspan's first product release should let a person find a file on either of two running devices and retrieve a verified copy over their LAN. The repository currently contains only the Flutter starter app. The following scenarios describe the proposed release.
+
+## Two-device acceptance run
+
+Use one Windows x64 machine and one Android 16 ARM64 device on the same reachable LAN. Keep both apps open. Create synthetic files with known names, extensions and contents. On each device create a nested directory to index and a neighboring directory to leave unselected. Include two distinct files with the same name, one on each device.
+
+| Capability | What a tester should observe |
+| --- | --- |
+| Choose a root | The Windows picker accepts a user-selected directory. The Android Storage Access Framework (SAF) picker grants access to a document tree. Canceling either picker leaves existing selections intact. |
+| Scan and persist | Each device recursively indexes accessible files in its chosen tree into its local SQLite database. Nested files are searchable after reopening the app. The neighboring directory contributes no entries. Android can enumerate and open documents through the provider's content URIs. |
+| Search locally | A filename query finds a known nested file. An extension filter narrows the results. A query with no match returns an empty result. With the network disconnected, the same local queries still work. |
+| Refresh manually | Create, rename and remove sample files, then trigger a refresh. A finished scan publishes verified changes for the root together. If part of the tree is unreadable, the app reports the gap. Accessible siblings remain searchable. Prior rows for the gap can appear as stale in local scan diagnostics and are excluded from both local and peer search. Canceling or aborting a scan discards its unfinished snapshot. The last published state remains subject to current permissions. |
+| Discover on the LAN | Each device can find the other through mDNS/DNS-SD. Where multicast is unavailable, entering the reachable peer's address opens the same identity verification flow. Discovery alone gives no access to search or retrieval. |
+| Pair and grant access | Verify the peer identities on both devices and explicitly accept pairing. Enable sharing of a chosen root for that peer. The peer can see eligible files from that root. An unpaired device or a paired device without a grant learns no file metadata. |
+| Search both devices | One query searches locally and fans out to authorized online peers. Results identify their source device. Both same-named files remain distinct by `(deviceId, fileId)`. A peer timeout leaves successful results visible with an indication of incomplete coverage. |
+| Retrieve in either direction | On Windows, explicitly request a file from Android and select a destination. Repeat with the roles reversed. The source authorizes each request. A completed copy has the source bytes' SHA-256 digest. Searching alone never copies a file. |
+| Track and cancel | Watch transferred bytes advance, including when a provider cannot report the total size. Cancel a large transfer midway. The receiving app reports cancellation, releases resources and prevents an incomplete copy from appearing as a successful transfer. A later attempt starts from the beginning. |
+| Recover from failure | Exercise a removed file, a lost SAF grant, a disconnected peer and an interrupted or corrupt transfer. The user sees which operation failed and can retry after restoring access or connectivity. Existing destination files survive failed attempts. |
+| Withdraw access | Remove a peer's share grant and verify subsequent searches and retrievals respect it while local search still works. Revoke the device pairing during an active transfer. The transfer stops and the old identity loses access until a new verified pairing and grant. Removing the local root disables all access through that root and purges its index rows. |
+
+Use generated fixtures and separate app identities to exercise both allowed and denied requests. Test the full workflow on an isolated LAN with internet access disconnected. Detailed benchmark procedures and test layers are in [Testing](TESTING.md). Message semantics and proposed limits are in [Protocol](PROTOCOL.md).
+
+## Outside v0.1.0
+
+- **Search and indexing** — AI or LLM integration, semantic search, vector databases, OCR and document content extraction.
+- **Peer availability** — offline peer metadata synchronization, persistent background availability, remote internet connectivity, NAT traversal and relays.
+- **Transfer and infrastructure** — resumable transfers, centralized backend infrastructure and cloud-based user authentication.
+- **Platforms** — Linux, macOS and iOS.
+
+Later milestones are outlined in the [Roadmap](ROADMAP.md).
