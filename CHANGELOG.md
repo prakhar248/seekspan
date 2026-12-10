@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- Seekspan application shell with five destinations, a desktop navigation rail and a mobile navigation bar.
+- Material 3 light and dark themes with an in-session System, Light or Dark appearance setting.
+- Search preview and placeholder states for devices, indexed folders and transfers.
+- Widget tests for startup, navigation, responsive resizing, appearance and larger text.
+
 ### Documentation
 
 - Defined the v0.1.0 acceptance criteria and the planned releases through v1.0.0.

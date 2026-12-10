@@ -2,7 +2,7 @@
 
 *Your files. All your devices. One search.*
 
-Seekspan is in **early development**. Only the Flutter starter application exists. The Windows and Android targets display a counter, and the included widget test checks that tapping the increment button updates it. File indexing, device pairing, search and transfers are planned for v0.1.0.
+Seekspan is in **early development**. The Flutter application shell opens to a search preview and includes Devices, Index, Transfers and Settings. Navigation adapts to the available width. Settings can follow the system appearance or switch to Light or Dark for the current session. File indexing, device pairing, search and transfers are planned for v0.1.0.
 
 ## How the MVP is meant to work
 
@@ -10,16 +10,16 @@ Suppose a PDF is on your Windows laptop and you want to find it from your Androi
 
 Each device keeps its own file locators and index. Discovery helps find an address. Pairing verifies who is at that address, and the owner's sharing choices determine which results a peer can see. The MVP is designed to run without a central service, cloud storage or user accounts.
 
-## Run the current starter
+## Run the application shell
 
-The development baseline is Flutter 3.50.2 stable with Dart 3.14.2 on Windows x64. The Android test target is an Android 16 ARM64 device. With the Flutter SDK, Windows toolchain and project dependencies available, use these commands from the repository root to list devices and launch the Windows starter.
+The development baseline is Flutter 3.50.2 stable with Dart 3.14.2 on Windows x64. The Android test target is an Android 16 ARM64 device. With the Flutter SDK, Windows toolchain and project dependencies available, use these commands from the repository root to list devices and launch the Windows application.
 
 ```sh
 flutter devices
 flutter run -d windows
 ```
 
-For Android, enable debugging on the test device and run `flutter run -d <device-id>` with the identifier from `flutter devices`. Run `flutter test` for the starter widget test. The manifest's `1.0.0+1` is the scaffold version. The product roadmap begins at v0.1.0.
+For Android, enable debugging on the test device and run `flutter run -d <device-id>` with the identifier from `flutter devices`. Run `flutter test` to check navigation, appearance and placeholder screens. The manifest's `1.0.0+1` is the scaffold version. The product roadmap begins at v0.1.0.
 
 ## Project documents
 

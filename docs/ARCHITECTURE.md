@@ -1,6 +1,6 @@
 # Seekspan architecture
 
-**Status** — Proposed design for v0.1.0. The repository contains the Flutter starter application. The components below describe the work ahead.
+**Status** — Proposed design for v0.1.0. The repository contains the Flutter application shell. The components below describe the work ahead.
 
 ## One index per device
 
