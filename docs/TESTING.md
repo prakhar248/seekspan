@@ -1,6 +1,6 @@
 # Testing and benchmarks
 
-The repository contains one Flutter widget smoke test, `test/widget_test.dart`, which taps the starter counter. From the repository root with the Flutter SDK and starter dependencies available, run `flutter analyze --no-pub` for static analysis and `flutter test --no-pub` for the test. The remaining checks on this page are planned. No product benchmark results or core-logic coverage figures exist yet.
+The application shell widget suite in `test/widget_test.dart` covers startup, navigation, responsive resizing, appearance, empty states and large-text layouts. From the repository root with the Flutter SDK and project dependencies available, run `flutter analyze --no-pub` and `flutter test --no-pub`. The feature and benchmark checks below are planned. No product benchmark results or core-logic coverage figures exist yet.
 
 ## Tests to add with each feature
 

@@ -1,6 +1,6 @@
 # Roadmap
 
-Seekspan is at the Flutter starter stage. These versions describe the intended order of work. Dates, dependencies and platform support beyond Windows and Android remain open.
+Seekspan has a Flutter application shell. These versions describe the intended order of work. Dates, dependencies and platform support beyond Windows and Android remain open.
 
 | Version | Intended outcome | Evidence to review |
 | --- | --- | --- |
