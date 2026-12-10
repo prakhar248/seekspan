@@ -16,7 +16,7 @@ The repository contains one Flutter widget smoke test, `test/widget_test.dart`, 
 
 Use synthetic, disposable directory trees, throwaway device identities and test-only destinations. Keep private keys, traces containing personal filenames and local absolute paths out of version control. See the [threat model](THREAT_MODEL.md) for the trust boundaries to exercise.
 
-GitHub Actions is the proposed CI runner for analysis, unit tests and widget tests once those checks are repeatable locally. Keep the physical two-device LAN run as a separate acceptance test.
+The [CI workflow](../.github/workflows/ci.yml) runs on pushes to `main`, pull requests targeting `main` and manual dispatches from the GitHub Actions tab. It uses Flutter 3.50.2 stable on Ubuntu to resolve dependencies, verify Dart formatting in `lib` and `test`, analyze the project and run Flutter tests. Windows and Android builds and the physical two-device LAN run are separate validation steps.
 
 ## Reproducible benchmark setup
 
