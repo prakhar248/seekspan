@@ -1,17 +1,35 @@
-# seekspan
+# Seekspan
 
-A privacy-first decentralized cross-platform file search engine.
+*Your files. All your devices. One search.*
 
-## Getting Started
+Seekspan is in **early development**. Only the Flutter starter application exists. The Windows and Android targets display a counter, and the included widget test checks that tapping the increment button updates it. File indexing, device pairing, search and transfers are planned for v0.1.0.
 
-This project is a starting point for a Flutter application.
+## How the MVP is meant to work
 
-A few resources to get you started if this is your first Flutter project:
+Suppose a PDF is on your Windows laptop and you want to find it from your Android phone. You select the folder on the laptop, refresh its local index and grant the paired phone access to that folder. With both apps open on the same reachable local network, the phone sends a filename or extension query. Each device searches its own index. The phone shows which device holds each match. Choosing to retrieve the PDF starts a separate transfer to a destination you select.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+Each device keeps its own file locators and index. Discovery helps find an address. Pairing verifies who is at that address, and the owner's sharing choices determine which results a peer can see. The MVP is designed to run without a central service, cloud storage or user accounts.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Run the current starter
+
+The development baseline is Flutter 3.50.2 stable with Dart 3.14.2 on Windows x64. The Android test target is an Android 16 ARM64 device. With the Flutter SDK, Windows toolchain and project dependencies available, use these commands from the repository root to list devices and launch the Windows starter.
+
+```sh
+flutter devices
+flutter run -d windows
+```
+
+For Android, enable debugging on the test device and run `flutter run -d <device-id>` with the identifier from `flutter devices`. Run `flutter test` for the starter widget test. The manifest's `1.0.0+1` is the scaffold version. The product roadmap begins at v0.1.0.
+
+## Project documents
+
+| For | Read |
+| --- | --- |
+| What ships in v0.1.0 and how to accept it | [MVP scope](docs/MVP.md) |
+| Planned releases through v1.0.0 | [Roadmap](docs/ROADMAP.md) |
+| Components, file access and data flows | [Architecture](docs/ARCHITECTURE.md) |
+| Proposed peer messages and authorization | [Protocol](docs/PROTOCOL.md) |
+| Trust boundaries, threats and residual risks | [Threat model](docs/THREAT_MODEL.md) |
+| Platform tests and benchmark methodology | [Testing](docs/TESTING.md) |
+| Reasons for the proposed design | [Flutter](docs/adr/0001-choose-flutter.md) · [SQLite](docs/adr/0002-use-sqlite.md) · [Federated search](docs/adr/0003-federated-search.md) · [Secure peer communication](docs/adr/0004-secure-peer-communication.md) |
+| Working in this repository | [Development instructions](AGENTS.md) · [Changelog](CHANGELOG.md) · [Security reporting](SECURITY.md) |
