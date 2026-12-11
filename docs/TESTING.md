@@ -10,6 +10,24 @@ The Windows x64 milestone smoke test loaded SQLite 3.54.1 in WAL mode, passed th
 
 The packaged Android manifest and both XML resources were checked for the database, WAL, shared-memory and rollback-journal exclusions in legacy backup, cloud backup and device transfer. This check did not exercise an actual backup or transfer.
 
+## Windows scanner fixtures
+
+Run `flutter test test/file_scanner_test.dart test/windows_file_scanner_test.dart --reporter expanded`. The adapter suite uses a fresh NTFS temp directory for each test. It covers metadata and filename rules, empty and deep trees, failed roots, private directories and hard links, hidden and offline attributes, path rejection, cancellation, backpressure and repeat scans. The ACL test uses an actual temporary NTFS deny rule and restores it at teardown. The removal and replacement tests change entries after the worker has read a native directory page and before it opens the affected entries. The junction fixtures cover an escape, a cycle, junction ancestry and replacement during traversal. The offline attribute fixture exercises the exclusion policy without a real cloud provider.
+
+The Windows-only suite is skipped on other hosts. The shared suite there checks that the adapter reports unsupported platform without loading Windows DLLs. The Windows symlink fixture reports a skip if the OS denies creation. The application-factory regression replaces the storage provider with synthetic paths, opens the actual default SQLite database there and checks that the scanner excludes it and the synthetic app cache without optional paths. Native scanner tests run the adapter on Windows, whereas Flutter Windows and Android build commands check application compilation and packaging. Android SAF enumeration has no runtime implementation in this milestone.
+
+## Windows scanner benchmark
+
+Run `dart run tool/benchmark_windows_scan.dart` on Windows with an NTFS temp directory. Pass positive file counts to override the default 1,000, 10,000 and 100,000. The harness creates zero-byte files with five repeating suffixes, up to 100 files per bucket and 100 buckets per group. File creation is timed separately. It consumes and counts observations without retaining them, verifies the final summary and reports three scans per size. The first run follows fixture creation and subsequent runs reuse the tree. It does not control filesystem caches or measure peak memory. These timings cover the scanner through batch delivery and cleanup.
+
+The Windows x64 development run used Windows 11 Home build 26300, a Core i5-12450H with 12 logical processors, approximately 16 GB RAM, local NTFS and Dart 3.14.2 JIT. All nine runs completed with the expected file counts. These are post-creation observations with uncontrolled caches.
+
+| Files | Fixture setup | Scan elapsed in run order | Files per second in run order |
+| ---: | ---: | --- | --- |
+| 1,000 | 0.252 s | 0.096 s, 0.058 s, 0.044 s | 10,452, 17,381, 22,755 |
+| 10,000 | 2.830 s | 0.592 s, 0.393 s, 0.591 s | 16,885, 25,464, 16,929 |
+| 100,000 | 26.149 s | 6.302 s, 6.052 s, 6.687 s | 15,867, 16,524, 14,955 |
+
 ## Tests to add with each feature
 
 | Layer | Cases and expected behavior |
