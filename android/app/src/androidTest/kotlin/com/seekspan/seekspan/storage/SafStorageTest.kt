@@ -191,7 +191,11 @@ class SafStorageTest {
         canTake = true
         assertEquals(raw, manager.acquire(raw, both, "a"))
         manager.acquire(raw, READ, "b")
+        assertTrue(manager.ownedRead(uri, "a"))
+        assertFalse(manager.ownedRead(uri, "stranger"))
         assertEquals("retained", manager.release(raw, "a"))
+        assertFalse(manager.ownedRead(uri, "a"))
+        assertTrue(manager.ownedRead(uri, "b"))
         manager.lease(uri)
         fails("busy") { manager.release(raw, "b") }
         manager.endLease(uri)

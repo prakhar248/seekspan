@@ -1,4 +1,12 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:seekspan/core/database/database_service.dart';
+import 'package:seekspan/core/database/database_exception.dart';
+import 'package:seekspan/features/indexing/application/indexing_coordinator.dart';
+import 'package:seekspan/features/indexing/application/indexing_session.dart';
+import 'package:seekspan/features/indexing/data/indexed_root_repository.dart';
+import 'package:seekspan/features/indexing/domain/indexed_root.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,6 +64,93 @@ void main() {
       expect(await access.pickTree(owner: 'root-A'), isNull);
     },
   );
+
+  test('coordinator binds a legacy SAF root to its owner and compensates duplicate picks', () async {
+    final temp = await Directory.systemTemp.createTemp('seekspan-owner-');
+    addTearDown(() => temp.delete(recursive: true));
+    final db = await DatabaseService.open(
+      databasePath: temp.uri.resolve('seekspan.db').toFilePath(),
+    );
+    addTearDown(db.close);
+    final legacy = await IndexedRootRepository(db).create(
+      displayName: 'fixture',
+      locator: tree,
+      platform: IndexedPlatform.android,
+      createdAt: DateTime.utc(2026),
+    );
+    // Simulate an OS grant held only by a claim absent from the index.
+    final owners = <String>{'other'};
+    var scannerStarts = 0;
+    var busyRelease = false;
+    mock((call) async {
+      final owner = (call.arguments as Map)['owner'] as String?;
+      switch (call.method) {
+        case 'pick':
+          owners.add(owner!);
+          return tree;
+        case 'hasRead':
+          return owners.contains(owner);
+        case 'release':
+          if (busyRelease) throw PlatformException(code: 'busy');
+          owners.remove(owner);
+          return 'retained';
+        case 'start':
+          scannerStarts++;
+          return 's';
+        case 'next':
+          return page(
+            status: 'complete',
+            files: [
+              {'name': 'x', 'uri': '$tree/document/x'},
+            ],
+          );
+        default:
+          throw StateError('unexpected');
+      }
+    });
+    final engine = IndexingCoordinator.forFixture(
+      db,
+      IndexedPlatform.android,
+      scanner,
+      (locator, owner) async =>
+          owner != null && await access.hasPersistedRead(locator, owner: owner),
+      storage: access,
+    );
+    expect(
+      (await engine.refresh(legacy.id).result).outcome,
+      IndexOutcome.unauthorized,
+    );
+    expect(
+      (await engine.refresh('absent-registration').result).outcome,
+      IndexOutcome.missingRoot,
+    );
+    expect(scannerStarts, 0);
+    final root = (await engine.pickAndroid('Synthetic'))!;
+    expect(root.id, legacy.id);
+    await expectLater(
+      engine.pickAndroid('Duplicate'),
+      throwsA(isA<DatabaseException>()),
+    );
+    busyRelease = true;
+    try {
+      await engine.pickAndroid('Duplicate while leased');
+      fail('Expected retryable compensation');
+    } on PendingGrantRelease catch (pending) {
+      busyRelease = false;
+      expect(await pending.retry(), SafRelease.retained);
+    }
+    expect(owners, {'other', root.safOwner});
+    expect((await engine.refresh(root.id).result).counts?.inserted, 1);
+    owners.remove(root.safOwner);
+    expect(
+      (await engine.refresh(root.id).result).outcome,
+      IndexOutcome.unauthorized,
+    );
+    expect(await db.select('SELECT id FROM files'), hasLength(1));
+    expect(scannerStarts, 1);
+    expect(await engine.remove(root.id), isTrue);
+    expect(owners, {'other'});
+  });
 
   for (final reason in [
     SafAccessError.temporaryGrant,

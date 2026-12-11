@@ -1,0 +1,365 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math';
+
+import '../../../core/database/database_service.dart';
+import '../../../core/database/database_exception.dart';
+import '../data/android/android_file_scanner.dart';
+import '../data/android/android_storage_access.dart';
+import '../data/windows/windows_file_scanner.dart';
+import '../data/indexed_root_repository.dart';
+import '../data/index_run_repository.dart';
+import '../domain/file_scanner.dart';
+import '../domain/indexed_root.dart';
+import '../domain/scanned_file.dart';
+import '../domain/scan_event.dart';
+import '../domain/scan_summary.dart';
+import 'indexing_session.dart';
+
+String _token() {
+  final random = Random.secure();
+  return List.generate(
+    16,
+    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+}
+
+/// Compensation can be retried once a competing native scan releases its lease.
+final class PendingGrantRelease implements Exception {
+  PendingGrantRelease._(this._storage, this._locator, this._owner);
+  final AndroidStorageAccess _storage;
+  final String _locator;
+  final String _owner;
+  Future<SafRelease> retry() => _storage.release(_locator, owner: _owner);
+}
+
+final class IndexingCoordinator {
+  IndexingCoordinator._(
+    this.database,
+    this.platform,
+    this._scanner,
+    this._check, {
+    this._storage,
+    IndexRunRepository? runs,
+  }) : _runs = runs ?? IndexRunRepository(database),
+       _roots = IndexedRootRepository(database);
+
+  factory IndexingCoordinator.forFixture(
+    DatabaseService database,
+    IndexedPlatform platform,
+    FileScanner scanner,
+    Future<bool> Function(String, String?) check, {
+    AndroidStorageAccess? storage,
+    IndexRunRepository? runs,
+  }) => IndexingCoordinator._(
+    database,
+    platform,
+    scanner,
+    check,
+    storage: storage,
+    runs: runs,
+  );
+
+  static Future<IndexingCoordinator> forApplication(
+    DatabaseService database, {
+    Iterable<String> additionalPrivatePaths = const [],
+  }) async {
+    if (Platform.isWindows) {
+      final scanner = await WindowsFileScanner.forApplication(
+        additionalPrivatePaths: [
+          File(database.databasePath).parent.path,
+          ...additionalPrivatePaths,
+        ],
+      );
+      return IndexingCoordinator._(
+        database,
+        IndexedPlatform.windows,
+        scanner,
+        (locator, _) => scanner.canOpenRoot(locator),
+      );
+    }
+    if (!Platform.isAndroid) {
+      throw UnsupportedError('Indexing requires Windows or Android.');
+    }
+    const storage = AndroidStorageAccess();
+    return IndexingCoordinator._(
+      database,
+      IndexedPlatform.android,
+      const AndroidFileScanner(),
+      (locator, owner) async =>
+          owner != null &&
+          await storage.hasPersistedRead(locator, owner: owner),
+      storage: storage,
+    );
+  }
+
+  final DatabaseService database;
+  final IndexedPlatform platform;
+  final FileScanner _scanner;
+  final Future<bool> Function(String locator, String? owner) _check;
+  final AndroidStorageAccess? _storage;
+  final IndexRunRepository _runs;
+  final IndexedRootRepository _roots;
+  // All coordinators sharing the worker also share one operation slot.
+  static final _operations = Expando<Future<void>>();
+  ActiveIndexSession? _active;
+  Future<void>? _ownOperation;
+  bool _disposed = false;
+
+  Future<T> _exclusive<T>(Future<T> Function() action) {
+    if (_disposed) throw IndexOutcome.disposed;
+    if (_operations[database] != null) throw IndexOutcome.busy;
+    final done = Completer<void>();
+    _ownOperation = _operations[database] = done.future;
+    return Future.sync(action).whenComplete(() {
+      _operations[database] = null;
+      _ownOperation = null;
+      done.complete();
+    });
+  }
+
+  /// Pass the directory explicitly chosen by the local user.
+  Future<IndexedRoot> registerWindows(
+    String locator,
+    String displayName,
+  ) async => _exclusive(() async {
+    if (platform != IndexedPlatform.windows || !await _check(locator, null)) {
+      throw IndexOutcome.unauthorized;
+    }
+    return _roots.create(
+      displayName: displayName,
+      locator: locator,
+      platform: platform,
+      createdAt: DateTime.now(),
+    );
+  });
+
+  /// A fresh claim makes compensation safe even for a duplicate selection.
+  Future<IndexedRoot?> pickAndroid(
+    String displayName, {
+    String? initialTree,
+  }) async => _exclusive(() async {
+    final storage = _storage;
+    if (platform != IndexedPlatform.android || storage == null) {
+      throw IndexOutcome.unauthorized;
+    }
+    final owner = 'index-${_token()}';
+    final locator = await storage.pickTree(
+      owner: owner,
+      initialTree: initialTree,
+    );
+    if (locator == null) return null;
+    try {
+      if (!await _check(locator, owner)) throw IndexOutcome.unauthorized;
+      return await _roots.create(
+        displayName: displayName,
+        locator: locator,
+        platform: platform,
+        createdAt: DateTime.now(),
+        safOwner: owner,
+      );
+    } catch (_) {
+      try {
+        await storage.release(locator, owner: owner);
+      } on SafAccessException {
+        throw PendingGrantRelease._(storage, locator, owner);
+      }
+      rethrow;
+    }
+  });
+
+  Future<bool> remove(String id) async => _exclusive(() async {
+    final root = await _roots.getById(id);
+    if (root == null) return false;
+    if (root.platform != platform) throw IndexOutcome.unauthorized;
+    if (root.safOwner case final owner?) {
+      await _storage!.release(root.locator, owner: owner);
+    }
+    return _roots.remove(id);
+  });
+
+  IndexSession refresh(String rootId) {
+    final session = ActiveIndexSession(rootId, _token());
+    if (_disposed || _operations[database] != null) {
+      session.clock.stop();
+      session.report(IndexPhase.finished);
+      session.completion.complete(
+        IndexResult(
+          rootId,
+          session.runId,
+          _disposed ? IndexOutcome.disposed : IndexOutcome.busy,
+        ),
+      );
+      return session;
+    }
+    _active = session;
+    unawaited(
+      _exclusive(() => _refresh(session)).then((result) {
+        if (identical(_active, session)) _active = null;
+        session.clock.stop();
+        session.report(IndexPhase.finished);
+        session.completion.complete(result);
+      }),
+    );
+    return session;
+  }
+
+  Future<IndexResult> _refresh(ActiveIndexSession s) async {
+    final id = s.runId;
+    var started = false;
+    var outcome = IndexOutcome.databaseFailure;
+    ScanIssue? issue;
+    try {
+      final root = await database.admitIndexRequest(
+        () => _roots.getById(s.rootId),
+      );
+      if (root == null) throw IndexOutcome.missingRoot;
+      await _authorize(root);
+      if (s.cancelled) throw IndexOutcome.cancelled;
+      await _runs.begin(id, s.rootId);
+      started = true;
+      if (s.cancelled) throw IndexOutcome.cancelled;
+      s.report(IndexPhase.scanning);
+      if (s.cancelled) throw IndexOutcome.cancelled;
+      final scan = s.scan = _scanner.scan(root.locator);
+      await for (final batch in scan.batches) {
+        if (s.cancelled) throw IndexOutcome.cancelled;
+        final old = s.progress.value;
+        final p = batch.progress;
+        if (batch.issues.isNotEmpty) {
+          issue = batch.issues.first;
+          throw issue.kind == ScanIssueKind.accessDenied
+              ? IndexOutcome.unauthorized
+              : IndexOutcome.incomplete;
+        }
+        if (batch.files.length > DatabaseService.maxBatchSize ||
+            p.filesDiscovered != old.staged + batch.files.length ||
+            p.errors < old.observed.errors ||
+            p.directoriesVisited < old.observed.directoriesVisited ||
+            p.directoriesSkipped < old.observed.directoriesSkipped ||
+            p.filesSkipped < old.observed.filesSkipped ||
+            batch.files.any(_invalid)) {
+          throw IndexOutcome.invalidScan;
+        }
+        await _runs.stage(id, batch.files);
+        s.report(IndexPhase.scanning, observed: p, staged: p.filesDiscovered);
+      }
+      final summary = await scan.summary;
+      issue = summary.terminalIssue;
+      if (s.cancelled || summary.status == ScanStatus.cancelled) {
+        throw IndexOutcome.cancelled;
+      }
+      if (issue?.kind == ScanIssueKind.accessDenied) {
+        throw IndexOutcome.unauthorized;
+      }
+      if (summary.status == ScanStatus.rootFailed) {
+        throw IndexOutcome.rootFailed;
+      }
+      if (summary.status != ScanStatus.complete) throw IndexOutcome.incomplete;
+      final p = summary.progress, old = s.progress.value.observed;
+      if (issue != null ||
+          (p.errors != 0 || old.errors != 0) ||
+          p.directoriesVisited < 1 ||
+          p.filesDiscovered != s.progress.value.staged ||
+          p.directoriesVisited != old.directoriesVisited ||
+          p.filesSkipped != old.filesSkipped ||
+          p.directoriesSkipped != old.directoriesSkipped) {
+        throw IndexOutcome.invalidScan;
+      }
+      s.report(IndexPhase.checkingAccess);
+      await _authorize(root);
+      if (s.cancelled) throw IndexOutcome.cancelled;
+      // Cancellation closes here. SQLite COMMIT is the durable visibility point.
+      s.report(IndexPhase.publishing);
+      try {
+        return await _runs.publish(id, p.filesDiscovered);
+      } catch (_) {
+        // A transport error may arrive after COMMIT. Resolve from durable state.
+        return await _settlePublication(s);
+      }
+    } on IndexOutcome catch (e) {
+      outcome = e;
+    } on DatabaseException {
+      outcome = IndexOutcome.databaseFailure;
+    } catch (_) {
+      outcome = IndexOutcome.scannerFailure;
+    } finally {
+      final scan = s.scan;
+      s.scan = null;
+      if (scan != null) {
+        try {
+          await scan.cancel();
+        } catch (_) {
+          /* Already terminal or detached. */
+        }
+      }
+    }
+    if (started) {
+      try {
+        await _runs.end(id, outcome);
+      } catch (_) {
+        outcome = IndexOutcome.databaseFailure;
+      }
+    }
+    return IndexResult(s.rootId, id, outcome, issue: issue);
+  }
+
+  Future<IndexResult> _settlePublication(ActiveIndexSession s) async {
+    try {
+      // Reading an already committed success must not require a writable DB.
+      final committed = await _runs.lookup(s.runId);
+      if (committed != null) return committed;
+      await _runs.end(s.runId, IndexOutcome.databaseFailure);
+      final result = await _runs.lookup(s.runId);
+      if (result != null) return result;
+    } on DatabaseException catch (e) {
+      if (e.kind == DatabaseError.workerUnavailable ||
+          e.kind == DatabaseError.closed) {
+        try {
+          final recovered = await DatabaseService.open(
+            databasePath: database.databasePath,
+          );
+          try {
+            final result = await IndexRunRepository(recovered).lookup(s.runId);
+            if (result != null) return result;
+          } finally {
+            await recovered.close();
+          }
+        } catch (_) {
+          /* Retry lookup on the next successful database open. */
+        }
+      }
+    } catch (_) {
+      /* Outcome remains unknown until durable state is readable. */
+    }
+    return IndexResult(s.rootId, s.runId, IndexOutcome.unresolved);
+  }
+
+  Future<void> _authorize(IndexedRoot root) async {
+    try {
+      if (root.platform == platform &&
+          await _check(root.locator, root.safOwner)) {
+        return;
+      }
+    } catch (_) {
+      /* Adapter diagnostics may contain private values. */
+    }
+    throw IndexOutcome.unauthorized;
+  }
+
+  static bool _invalid(ScannedFile file) =>
+      file.locator.isEmpty ||
+      file.locator.contains('\u0000') ||
+      file.name.trim().isEmpty ||
+      file.name.contains('\u0000') ||
+      file.extension != scanFileExtension(file.name) ||
+      (file.sizeBytes ?? 0) < 0 ||
+      (file.modifiedAtEpochMs ?? 0) < -8640000000000000 ||
+      (file.modifiedAtEpochMs ?? 0) > 8640000000000000;
+
+  Future<void> dispose() async {
+    _disposed = true;
+    await _active?.cancel();
+    await _ownOperation;
+  }
+}

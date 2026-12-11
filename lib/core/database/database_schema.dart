@@ -30,3 +30,35 @@ CREATE TABLE files (
 const createFilesRootIdIndex = '''
 CREATE INDEX files_by_root_and_id ON files (root_id, id)
 ''';
+
+const createIndexingSchema = '''
+ALTER TABLE indexed_roots ADD COLUMN saf_owner TEXT;
+CREATE TABLE index_runs (
+  id TEXT PRIMARY KEY NOT NULL,
+  root_id TEXT NOT NULL REFERENCES indexed_roots(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK(status IN ('running','success','cancelled','incomplete',
+    'rootFailed','unauthorized','invalidScan','scannerFailure','databaseFailure','interrupted')),
+  inserted INTEGER, updated INTEGER, removed INTEGER, unchanged INTEGER
+) STRICT;
+CREATE UNIQUE INDEX single_active_run ON index_runs(status) WHERE status='running';
+CREATE INDEX runs_by_root ON index_runs(root_id);
+CREATE TABLE staged_files (
+  run_id TEXT NOT NULL REFERENCES index_runs(id) ON DELETE CASCADE,
+  locator TEXT NOT NULL CHECK(length(locator)>0),
+  name TEXT NOT NULL CHECK(length(trim(name))>0),
+  extension TEXT NOT NULL CHECK(instr(extension,'.')=0),
+  relative_path TEXT, size_bytes INTEGER CHECK(size_bytes>=0),
+  modified_at INTEGER, mime_type TEXT,
+  PRIMARY KEY(run_id, locator)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER finish_staging AFTER UPDATE OF status ON index_runs
+WHEN OLD.status='running' AND NEW.status!='running'
+BEGIN
+  DELETE FROM staged_files WHERE run_id=NEW.id;
+END;
+CREATE TRIGGER protect_active_root BEFORE DELETE ON indexed_roots
+WHEN EXISTS(SELECT 1 FROM index_runs WHERE root_id=OLD.id AND status='running')
+BEGIN
+  SELECT RAISE(ABORT,'active refresh');
+END;
+''';

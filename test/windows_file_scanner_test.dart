@@ -1,4 +1,8 @@
 import 'dart:async';
+
+import 'package:seekspan/features/indexing/application/indexing_coordinator.dart';
+import 'package:seekspan/features/indexing/application/indexing_session.dart';
+
 import 'dart:ffi';
 import 'dart:io';
 
@@ -51,6 +55,44 @@ void main() {
     Future<_Observation> scan([String? locator]) =>
         _collect(scanner, locator ?? root.path);
 
+    test('application coordinator excludes support, cache and custom database parent', () async {
+      final cache = Directory('${root.path}/cache')..createSync();
+      final data = Directory('${root.path}/db')..createSync();
+      final old = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _FixturePathProvider(
+        support.path,
+        cache.path,
+      );
+      try {
+        final db = await DatabaseService.open(
+          databasePath: '${data.path}/seekspan.db',
+        );
+        try {
+          file('cache/private.txt');
+          file('nested/visible.txt');
+          final engine = await IndexingCoordinator.forApplication(db);
+          await expectLater(
+            engine.registerWindows(data.path, 'private'),
+            throwsA(IndexOutcome.unauthorized),
+          );
+          final selected = await engine.registerWindows(root.path, 'synthetic');
+          expect(
+            (await engine.refresh(selected.id).result).counts?.inserted,
+            1,
+          );
+          expect(
+            (await db.select('SELECT relative_path FROM files'))
+                .single['relative_path'],
+            'nested/visible.txt',
+          );
+          await engine.dispose();
+        } finally {
+          await db.close();
+        }
+      } finally {
+        PathProviderPlatform.instance = old;
+      }
+    });
     test('empty root succeeds with one visited directory', () async {
       final result = await scan();
       expect(result.files, isEmpty);

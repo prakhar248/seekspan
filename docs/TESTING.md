@@ -1,6 +1,6 @@
 # Testing and benchmarks
 
-The seven application shell widget tests cover startup, navigation, responsive resizing, appearance, empty states and large-text layouts. The 23 database tests in `test/database_test.dart` run the real worker and native SQLite against fresh on-disk files with synthetic metadata. Coverage includes schema initialization and rejection, foreign keys and cascading metadata deletion, Unicode and nullable metadata, stable IDs, concurrent requests, close and reopen, bounded paging, transactional rollback and the FTS5 capability probe.
+The seven application shell widget tests cover startup, navigation, responsive resizing, appearance, empty states and large-text layouts. The database tests in `test/database_test.dart` run the real worker and native SQLite against fresh on-disk files with synthetic metadata. Coverage includes schema initialization and rejection, foreign keys and cascading metadata deletion, Unicode and nullable metadata, stable IDs, concurrent requests, close and reopen, bounded paging, transactional rollback and the FTS5 capability probe.
 
 From the repository root, run `flutter pub get`, `dart format --output=none --set-exit-if-changed lib test`, `flutter analyze --no-pub` and `flutter test --no-pub`. On Windows, Flutter needs permission to create plugin links on a fresh checkout or after a plugin change. Developer Mode provides this for a regular development shell. A shell with explicit symlink privileges also works. Flutter generates the links under the ignored `windows/flutter/ephemeral/` directory. Use `flutter test --no-pub test/database_test.dart` to run the database suite by itself.
 
@@ -71,7 +71,7 @@ The Windows x64 development run used Windows 11 Home build 26300, a Core i5-1245
 | Layer | Cases and expected behavior |
 | --- | --- |
 | Shared Dart unit tests | Exercise filename and final-extension matching with the agreed normalization, literal punctuation and same-named files. Check deterministic aggregation by device and file ID, peer deadlines, cancellation and continued local results after a remote failure. |
-| SQLite integration | Cover completed and interrupted refresh transactions, verified removals and unreadable subtrees. Accessible siblings should remain searchable after a refresh with gaps. Known stale rows must be excluded from both local and remote results, and peer results must respect each root's current grants. Run the basic search suite with FTS5 unavailable and repeat it with FTS5 enabled if that backend is adopted. |
+| SQLite integration | Cover completed and interrupted refresh transactions, verified removals and unreadable subtrees. An incomplete refresh must preserve previously published rows and their timestamps. Future search and peer results must respect current grants. Run the basic search suite with FTS5 unavailable and repeat it with FTS5 enabled if that backend is adopted. |
 | Platform integration | On Windows exercise deep directory trees, denied reads, reparse points and a file renamed between discovery and open. On a physical Android device select a SAF tree, restart with a persisted grant, revoke the grant and retry. Include a provider that omits size metadata. Check each adapter resolves a local locator only in the currently authorized tree. |
 | Trust and protocol | Pair only after verifying identities on both devices. Test untrusted advertisements, identity mismatch, expired or reused pairing attempts, unknown versions, malformed requests and oversized messages. Enforce current trust and sharing policy on each request, including after a root, grant or peer is revoked. |
 | Transfer integration | With independently hashed fixture bytes, verify streamed retrieval in each direction. Cover unknown size, cancellation, peer disconnection, truncated input, checksum mismatch, full storage, destination errors and trust revocation during a stream. Require a complete framed response, a matching final SHA-256 digest and a successful destination write before showing completion. Existing destination data survives failures. |
@@ -103,3 +103,75 @@ All thresholds below are proposed targets. Keep raw timings, anonymized workload
 | Zero required centralized infrastructure cost | On a LAN with WAN disconnected, start both installed apps with fresh local identities, pair, index, search and transfer in both directions. Inventory required runtime endpoints, accounts, hosted services and fees. Verify each step succeeds using only the two devices and the LAN, with no paid service configured. Record hardware, development and optional distribution costs separately from required centralized runtime cost. |
 
 Before reporting a threshold as met, identify the device, dataset, backend and measurement interval it applies to. Keep cold-start, failure and multiple-peer results visible alongside the baseline so the numbers can be reproduced and interpreted.
+
+## Transactional indexing
+
+The host suite uses real SQLite files. It checks full-row preservation and the root success timestamp after scanner, permission, cancellation, malformed-data, staging and publication failures. SQLite abort triggers exercise rollback after a staged insert and after publication has already changed files. A controlled worker error exercises actual worker termination. A repository wrapper suppresses a committed reply and terminates the worker, then verifies durable success on reopen. This last test injects a reply failure. A competing service must fail to open while the owner is active. The v1 migration fixture checks the original IDs, and an intentional DDL conflict leaves schema version 1 and its data intact.
+
+Run the following pair separately to exercise abrupt application-process termination with a committed staging batch. Use the same unique name in both invocations. The first Flutter command reports an unfinished test because its test process exits with code 73 without closing SQLite. The verifier must pass in a fresh process. It checks the prior file ID, metadata and root timestamps, interrupted run and empty staging. It cleans up the generated directory. This tests process death between transactions. The SQL rollback and lost-response tests cover different boundaries. Power loss during disk flush was not exercised.
+
+```powershell
+$fixture = '--dart-define=INDEX_CRASH_FIXTURE=seekspan-crash-' + [guid]::NewGuid().ToString('N')
+flutter test tool/index_interruption_test.dart -r expanded $fixture
+flutter test tool/index_interruption_test.dart -r expanded $fixture --dart-define=INDEX_CRASH_VERIFY=true
+```
+
+### Android coordinator smoke
+
+Build `tool/android_index_smoke.dart` as a **separate disposable package** using the isolated Gradle setup above or a temporary project copy. Keep the repository's package ID unchanged. Supply a numeric suffix and create a fresh `Documents/SeekspanIndexFixture<suffix>` on the device with two empty files, `nested/keep.txt` and `remove.txt`. Build for android-arm64 with the following define, substituting the same suffix.
+
+```text
+--dart-define=INDEX_FIXTURE_TREE=content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FSeekspanIndexFixture<suffix>
+```
+
+Open the smoke app and confirm that exact tree twice in the system picker. The duplicate attempt parks a native session on the same tree so compensation reports busy. The harness closes the session, retries the claim release, and checks that the first owner still has read access. It fills the 64 worker slots with reads, confirms overflow and submits the first refresh before yielding. Wait for “Initial and reopen passed.” Change `nested/keep.txt` to three bytes, remove `remove.txt` and create `added.txt`. Signal the debug harness with `adb shell run-as <fixture-package> touch cache/seekspan-index-fixture-ready`. It checks insertion, update, deletion and the retained ID, releases its own SAF claim, retries, and compares the entire queried published set. The database lives in a temporary private cache directory. Remove the disposable package and synthetic files after the run.
+
+**Observed on the OnePlus Nord 4, Android 16 ARM64.** The actual picker, initial index, close/reopen, mixed refresh, stable ID and owner release checks passed. This was controlled permission loss between scans. The Kotlin suite exercised revocation during an injected provider query, shared ownership and active leases. All eight instrumentation tests passed. The first multi-ABI debug build encountered a TLS failure fetching an unused 32-bit SQLite asset. Targeting the phone's ABI used the cached upstream ARM64 asset. The December 12 regression repeated the smoke on the final implementation. The retry retained the original owner, queue admission succeeded, and the final owner's release removed the disposable package's persisted read. The isolated APK and synthetic tree were removed after validation.
+
+### Competing process and cancellation regressions
+
+On Windows, the final review ran the interruption harness with one unique fixture name across three processes. Start the owner with the usual fixture define and `--dart-define=INDEX_CRASH_HOLD=true`. Wait for `owner-ready` in its synthetic temp directory. From a second copy of the same checkout, run the harness with the same fixture define and `--dart-define=INDEX_CRASH_CONTEND=true`. Separate build directories avoid a Windows test DLL-sharing conflict. The contender must receive SQLite BUSY or LOCKED. The owner checks its run is still active and the staged row is intact, creates `owner-verified`, then exits without cleanup. Run the usual verifier in the third process. The contender and verifier passed. A host test also pauses a real coordinator after staging, attempts a competing open, then resumes through successful publication.
+
+Cancellation is tested at the final authorization check and at entry to the publishing phase. A cancellation issued after request submission receives the SQL rollback result on an injected publication failure. A separate test holds back the success reply after COMMIT, switches the connection to read-only and cancels. Durable lookup returns the original successful counts. The worker-exit variant verifies lookup after reopen. These hooks control submission and delivery boundaries without interrupting an SQLite instruction.
+
+### Windows end-to-end benchmark
+
+Run `flutter test tool/benchmark_indexing_test.dart -r expanded` on local NTFS. Select sizes with `--dart-define=INDEX_SIZES=1000,10000,100000`. The benchmark creates zero-byte text files in nested buckets of 100 and places the private SQLite directory under the selected tree to exercise its exclusion. Each scenario checks reconciliation counts and the visible file count. It also cancels a refresh after staging, closes and reopens the database, and checks persisted metadata. The normal suite separately exercises the production scanner factory, including support, cache and custom database-parent exclusion.
+
+The total wall clock starts at refresh dispatch and ends at terminal delivery, excluding fixture creation and changes. Staging is cumulative elapsed time awaiting stage calls including worker communication. Publication is timed inside the worker from transaction entry through COMMIT. Total time includes native traversal, authorization checks, both isolate boundaries and staging. Disk measurements sum the database and sidecars immediately before publication and just after completion. They sample logical file lengths at those two boundaries. Each mixed refresh adds, changes and removes one file.
+
+### Measured results
+
+Windows 11 x64 build 26300, Core i5-12450H (12 logical processors), 15.7 GiB usable RAM, WD PC SN740 SSD, local NTFS. Flutter 3.50.2, Dart 3.14.2, SQLite 3.54.1, WAL and synchronous FULL. The table is one complete Flutter test-host run of the uncommitted milestone on base `fb54b0e`. Each size used a fresh database and one sample per scenario. OS caches, antivirus, power management and background load were uncontrolled. These are development measurements. An earlier exploratory initial index of 100,000 files took 41.94 s while builds were active.
+
+| Files | Refresh | Total s | Staging s | Publication s | Files/s | DB + sidecars after staging, MiB | After publication, MiB |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | initial | 0.523 | 0.138 | 0.040 | 1,913 | 1.03 | 1.81 |
+| 1,000 | unchanged | 0.359 | 0.109 | 0.019 | 2,783 | 2.91 | 3.11 |
+| 1,000 | mixed | 0.281 | 0.097 | 0.013 | 3,563 | 4.82 | 4.82 |
+| 10,000 | initial | 2.889 | 0.859 | 0.442 | 3,462 | 5.89 | 19.14 |
+| 10,000 | unchanged | 2.748 | 0.779 | 0.247 | 3,640 | 19.14 | 19.14 |
+| 10,000 | mixed | 2.792 | 0.808 | 0.213 | 3,582 | 19.16 | 19.16 |
+| 100,000 | initial | 9.849 | 2.473 | 2.608 | 10,153 | 29.24 | 167.80 |
+| 100,000 | unchanged | 7.869 | 2.478 | 0.604 | 12,709 | 167.80 | 167.80 |
+| 100,000 | mixed | 7.782 | 2.367 | 0.617 | 12,850 | 167.80 | 167.83 |
+
+At 100,000 files, the initial publish occupied the worker for 2.608 s. Ordinary repository reads submitted to the worker during that interval must wait. The same directory's mixed refresh changed two current rows and removed one. It still enumerated the entire tree to establish coverage. Sampling after staging and commit measures storage high-water marks including earlier WAL pages. It does not isolate staging-table bytes or the peak during commit.
+
+### SQLite file lengths in the final regression
+
+On December 12 the Windows benchmark repeated the 100,000-file scenario on a fresh synthetic NTFS tree. Lengths below are bytes. Each file was sampled independently. The worker used its normal exclusive locking, WAL and synchronous FULL settings throughout. There was no manual checkpoint or vacuum. The cancelled attempt between mixed publication and clean close staged one bounded batch.
+
+| Boundary | Database | WAL | SHM |
+| --- | ---: | ---: | ---: |
+| Initial publication | 90,025,984 | 85,778,432 | absent |
+| Unchanged refresh | 90,025,984 | 85,778,432 | absent |
+| Mixed refresh | 90,054,656 | 85,778,432 | absent |
+| Immediately before clean close | 90,054,656 | 85,778,432 | absent |
+| After clean close, before reopen | 90,054,656 | absent | absent |
+
+Reopen verified the published count and the updated file size. No on-disk SHM file was present at the sampled boundaries. The measured WAL length includes reusable capacity and does not indicate how many frames still need checkpointing.
+
+### Milestone validation
+
+The initial milestone passed dependency resolution and the Windows host Flutter suite (92 passed, two skipped). After the final regression changes, formatting of lib, test and tool passed, Flutter analysis reported no issues and the full Windows host suite passed 94 tests with two skips. One test covers unsupported hosts and one synthetic symlink required a Windows privilege unavailable to this run. The separate Windows benchmark passed all three size cases. The abrupt-exit verifier passed in a fresh process. Windows x64 and Android ARM64 production release builds succeeded. The physical SAF smoke and eight Android instrumentation tests are described above. The pinned Ubuntu workflow and platform guards were inspected. Hosted Ubuntu CI was not run.
