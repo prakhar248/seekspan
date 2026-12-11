@@ -2,7 +2,7 @@
 
 *Your files. All your devices. One search.*
 
-Seekspan is in **early development**. The Flutter application shell opens to a search preview and includes Devices, Index, Transfers and Settings. Navigation adapts to the available width. Settings can follow the system appearance or switch to Light or Dark for the current session. The local SQLite foundation can persist root and file metadata. Folder selection, filesystem indexing, search, device pairing and transfers are planned for v0.1.0.
+Seekspan is in **early development**. The Flutter application shell opens to a search preview and includes Devices, Index, Transfers and Settings. Navigation adapts to the available width. Settings can follow the system appearance or switch to Light or Dark for the current session. The local SQLite foundation persists root and file metadata, and a standalone Windows scanner can enumerate an authorized directory. Folder selection, indexing from scan results, search, device pairing and transfers are planned for v0.1.0.
 
 ## How the MVP is meant to work
 
@@ -24,6 +24,10 @@ For Android, enable debugging on the test device and run `flutter run -d <device
 ## Local index foundation
 
 When a caller opens the database, Seekspan stores `seekspan.db` in the operating system's application-support directory. The Index and Search previews do not open it. The database stores metadata and opaque local locators. Android's app-private index is excluded from platform backup and device transfer. Seekspan uses standard SQLite without database-level encryption. See the [schema and worker design](docs/ARCHITECTURE.md#local-index-foundation) and [dependency decision](docs/adr/0002-use-sqlite.md).
+
+## Windows filesystem scanner
+
+The scanner library enumerates metadata for one explicitly authorized local NTFS directory. It streams bounded batches with progress and a final outcome. `WindowsFileScanner.forApplication()` automatically excludes the standard application-support and cache directories. Register any other directories holding Seekspan-private data. Run `flutter test test/windows_file_scanner_test.dart` on Windows to exercise temporary filesystem fixtures. The app shell still has placeholder folder selection and search screens, and scan results have no database consumer. See the [scanner architecture](docs/ARCHITECTURE.md#windows-scanner-foundation) and [benchmark instructions](docs/TESTING.md#windows-scanner-benchmark).
 
 ## Project documents
 
