@@ -44,6 +44,32 @@ final class WindowsFileScanner implements FileScanner {
     Iterable<String> additionalPrivatePaths = const [],
   }) => WindowsFileScanner._([fixturePrivatePath, ...additionalPrivatePaths]);
 
+  /// Reopen the selected root with the traversal's native access and exclusion
+  /// checks. No directory entries are enumerated.
+  Future<bool> canOpenRoot(String locator) {
+    final paths = _privatePaths;
+    return Isolate.run(() => _checkRoot(locator, paths));
+  }
+
+  static bool _checkRoot(String locator, List<String> paths) {
+    final arena = Arena();
+    try {
+      final traversal = _WindowsTraversal(WindowsScanFileSystem(arena));
+      var opened = false;
+      try {
+        traversal.start(locator, paths);
+        opened = true;
+      } on WindowsScanFailure {
+        opened = false;
+      } finally {
+        if (!traversal.close()) opened = false;
+      }
+      return opened;
+    } finally {
+      arena.releaseAll();
+    }
+  }
+
   final List<String> _privatePaths;
 
   @override

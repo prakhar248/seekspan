@@ -45,6 +45,10 @@ internal class SafPermissionManager(
 
     fun persisted(tree: Uri) = hasRead(tree)
 
+    fun ownedRead(tree: Uri, owner: String) = synchronized(leases) {
+        persisted(tree) && owners.getStringSet(key(tree), null)?.contains(owner) == true
+    }
+
     private fun key(uri: Uri) = MessageDigest.getInstance("SHA-256")
         .digest(uri.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 

@@ -3,7 +3,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'database_exception.dart';
 import 'database_schema.dart';
 
-const currentSchemaVersion = 1;
+const currentSchemaVersion = 2;
 
 int migrateDatabase(Database database) {
   final version = _readSupportedVersion(database);
@@ -20,6 +20,8 @@ int migrateDatabase(Database database) {
       switch (target) {
         case 1:
           _createVersionOne(database);
+        case 2:
+          database.execute(createIndexingSchema);
       }
       database.execute('PRAGMA user_version = $target');
     }

@@ -136,7 +136,11 @@ internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.M
                         }
                         "hasRead" -> {
                             val uri = arg(call, "tree", 16384)
-                            control(result) { permissions.persisted(permissions.tree(uri)) }
+                            val claim = if (call.hasArgument("owner")) owner(call) else null
+                            control(result) {
+                                val tree = permissions.tree(uri)
+                                if (claim == null) permissions.persisted(tree) else permissions.ownedRead(tree, claim)
+                            }
                         }
                         else -> {
                             val uri = arg(call, "tree", 16384)

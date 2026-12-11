@@ -1,6 +1,6 @@
 part of 'database_service.dart';
 
-enum _DatabaseOperation { select, execute, batch }
+enum _DatabaseOperation { select, execute, batch, publish }
 
 enum _WorkerControl { close, closed }
 
@@ -36,6 +36,11 @@ Future<void> _runDatabaseWorker((String, SendPort) startup) async {
       Object? result;
       try {
         result = switch (operation) {
+          _DatabaseOperation.publish => _publishIndex(
+            database,
+            arguments[0] as String,
+            arguments[1] as int,
+          ),
           _DatabaseOperation.select => [
             for (final row in database.select(sql, arguments))
               Map<String, Object?>.of(row),
@@ -77,6 +82,18 @@ DatabaseCapabilities _configureDatabase(Database database) {
     );
   }
 
+  // Only the lifetime owner of the SQLite lock may recover abandoned runs.
+  final lockMode = database
+      .select('PRAGMA locking_mode = EXCLUSIVE')
+      .single
+      .values
+      .single;
+  if (lockMode != 'exclusive') {
+    throw const DatabaseException(
+      DatabaseError.storageUnavailable,
+      'The exclusive index owner could not be established.',
+    );
+  }
   final schemaVersion = migrateDatabase(database);
   final journalMode =
       database.select('PRAGMA journal_mode = WAL').single.values.single
@@ -87,6 +104,11 @@ DatabaseCapabilities _configureDatabase(Database database) {
       'The SQLite engine could not enable durable journaling.',
     );
   }
+  inWriteTransaction(database, () {
+    database.execute(
+      "UPDATE index_runs SET status='interrupted' WHERE status='running'",
+    );
+  });
   return DatabaseCapabilities(
     schemaVersion: schemaVersion,
     sqliteVersion:

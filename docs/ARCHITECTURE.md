@@ -1,6 +1,6 @@
 # Seekspan architecture
 
-**Status** — The Flutter shell, local SQLite foundation and standalone Windows and Android scanners are implemented. The system diagrams describe the planned v0.1.0 application.
+**Status** — The Flutter shell, transactional SQLite indexing engine and Windows and Android scanners are implemented. The system diagrams describe the planned v0.1.0 application.
 
 ## One index per device
 
@@ -67,13 +67,13 @@ Both tables use SQLite strict typing. Timestamps are integer Unix epoch millisec
 
 One long-lived isolate owns the database connection and prepared statements. Repositories bind metadata as SQL parameters and exchange results asynchronously with the worker. One request completes before the worker starts the next. The service caps in-flight requests at 64, identifies replies by request ID, fails outstanding work on unexpected termination, and drains accepted requests on close. Root and file lists use a last-ID cursor and return at most 200 rows. Each page reflects the database at the time of its query.
 
-A file batch accepts up to 500 rows for a root. It reuses one bound upsert statement within `BEGIN IMMEDIATE` and rolls back the batch on failure, including changes to previously saved rows. A future refresh can stage observations separately and use the same transaction boundary to publish metadata updates and removals together. Separate committed batches already affect the visible index. See the [SQLite ADR](adr/0002-use-sqlite.md) for schema upgrades, journaling and capability detection.
+A file batch accepts up to 500 rows for a root. It reuses one bound upsert statement within `BEGIN IMMEDIATE` and rolls back the batch on failure, including changes to previously saved rows. The indexing engine writes scan batches into a per-run staging table. Direct CRUD and file-repository batches still affect published rows immediately and are reserved for explicit metadata operations. See the [SQLite ADR](adr/0002-use-sqlite.md) for schema upgrades, journaling and capability detection.
 
 ## Windows scanner foundation
 
 `FileScanner.scan(authorizedRootLocator)` starts one lazy `ScanSession`. Its single-subscription stream sends immutable `ScanBatch` values containing observations, path-free issues and cumulative counts. `summary` completes after cleanup and distinguishes `complete`, `incomplete`, `cancelled` and `rootFailed`. The caller consumes the stream or cancels the session. The contract leaves locator syntax and grant validation to the adapter. The Android adapter uses the same contract for SAF tree and document references and omits unavailable relative paths or metadata.
 
-Each `ScannedFile` holds the original name, lowercase final extension without the dot, private locator, optional relative display path, byte size, UTC Unix epoch milliseconds and a MIME hint. A leading dot alone, a final dot or the absence of dots yields an empty extension. Windows uses `/` between relative display components and an opaque verbatim volume-GUID path for the locator. The MIME table covers common filename suffixes and leaves unknown types null. The adapter reads metadata only. A future coordinator assigns database IDs and persistence timestamps.
+Each `ScannedFile` holds the original name, lowercase final extension without the dot, private locator, optional relative display path, byte size, UTC Unix epoch milliseconds and a MIME hint. A leading dot alone, a final dot or the absence of dots yields an empty extension. Windows uses `/` between relative display components and an opaque verbatim volume-GUID path for the locator. The MIME table covers common filename suffixes and leaves unknown types null. The adapter reads metadata only. The publication transaction assigns database IDs and persistence timestamps.
 
 Windows accepts a supplied drive-letter path below the root of a directly mapped local NTFS volume. Invalid or ambiguous path components, whole-volume roots, UNC paths, mapped shares, SUBST drives, caller-supplied device paths and other filesystems are outside the MVP adapter's scope. Ordinary hidden files and directories are eligible. All reparse, offline, recall-marked and device entries are excluded. See the [filesystem boundary](THREAT_MODEL.md#windows-scanner-boundary).
 
@@ -119,23 +119,26 @@ Expected traversal work is linear in visited rows plus processed identifier and 
 
 Null, loading and error cursors are failures. Root validation or an initial root enumeration failure gives rootFailed. Malformed entries and failed subdirectories produce issues and allow accessible siblings to continue. Permission loss or inability to continue after observing root rows ends incomplete. Recheck the persisted grant between pulls and at completion. Explicit cancellation signals the query and releases cursors and the lease when the provider returns. Engine detach rejects pending calls and schedules the same signal and worker cleanup. A provider that ignores cancellation can delay cleanup. Use only complete coverage to propose removals from a prior index.
 
-## Planned indexing workflow
+## Transactional indexing
 
 ```mermaid
-flowchart TD
-    Select["Select a root or request refresh"] --> Access{"Root accessible?"}
-    Access -->|No| Disabled["Disable inaccessible root and report to user"]
-    Access -->|Yes| Walk["Worker recursively enumerates accessible entries"]
-    Walk --> Stage["Stage metadata in batches and record unreadable branches"]
-    Stage --> Finished{"Traversal finished?"}
-    Finished -->|Yes| Gaps["Identify confirmed removals and stale entries in gaps"]
-    Gaps --> Publish["Publish observations, removals and gaps in one transaction"]
-    Finished -->|Cancelled or interrupted| Discard["Discard unfinished generation and show scan status"]
+flowchart LR
+    User[Explicit local selection] --> Auth[Platform authorization]
+    Auth --> Run[Create active run]
+    Run --> Scan[FileScanner session]
+    Scan -->|One bounded batch| Stage[(staged_files)]
+    Stage -->|Acknowledgement| Scan
+    Scan -->|Complete summary| Check[Revalidate access]
+    Check --> Publish[One SQLite transaction]
+    Stage --> Publish
+    Publish --> Files[(files and indexed_roots)]
+    Publish --> Outcome[(Durable success and counts)]
+    Scan -->|Failure or cancellation| Discard[End run and delete staging]
 ```
 
-Serialize refreshes per root and keep scan results separate from the active generation until publication. Treat removal of a root during a scan as a cancellation and reject a late publish for that root. Prune an unseen entry only where the scanner completed enumeration. Keep older entries in unreadable subtrees marked stale and out of results until a later successful refresh. This lets the owner search accessible siblings after a partial scan. After interruption, discard work in progress and query the previous published generation, subject to current grants.
+Open the database and construct `IndexingCoordinator.forApplication(database)`. Call `registerWindows` with a user-selected directory or invoke `pickAndroid` from a user gesture. Pass the returned root ID to `refresh`. Each session exposes its latest progress, a cancellation method and one terminal result. A synchronous progress listener can observe staging without accumulating a stream backlog. Remove a registration through `remove`. The owner disposes the coordinator before closing the shared database.
 
-Enumerate metadata without loading file contents. Skip traversal through links or reparse points that could escape the selected tree, and guard against enumeration cycles. Keep filesystem work, large database writes, hashing and expensive parsing off the UI thread. Use bounded batches and coalesce progress updates so a large directory cannot flood the UI. [Flutter isolate guidance](https://docs.flutter.dev/perf/isolates)
+One database worker holds SQLite's exclusive connection lock for its lifetime. Recovery runs after migration and before readiness. The scanner and database each do blocking work off the UI isolate. A coordinator holds no database transaction while traversing the tree, checking permissions or waiting for the consumer. Read [ADR 0005](adr/0005-transactional-index-publication.md) for the SQL boundaries, failure semantics, authorization and disk trade-offs.
 
 ## Distributed search
 

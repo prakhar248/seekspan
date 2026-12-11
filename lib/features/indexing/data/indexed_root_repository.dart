@@ -1,4 +1,5 @@
 import '../../../core/database/database_service.dart';
+import '../../../core/database/database_exception.dart';
 import '../domain/indexed_root.dart';
 
 final class IndexedRootRepository {
@@ -11,12 +12,19 @@ final class IndexedRootRepository {
     required String locator,
     required IndexedPlatform platform,
     required DateTime createdAt,
+    String? safOwner,
     IndexedRootStatus status = IndexedRootStatus.pending,
   }) async {
+    // Binding an ownerless v1 registration and inserting a new one use the
+    // same statement, so even a failed response cannot leave a partial update.
+    final bindLegacy = platform == IndexedPlatform.android && safOwner != null
+        ? 'ON CONFLICT(platform,locator) DO UPDATE SET saf_owner=excluded.saf_owner WHERE indexed_roots.saf_owner IS NULL'
+        : '';
     final rows = await _database.select(
       '''
-      INSERT INTO indexed_roots (display_name, locator, platform, created_at, status)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO indexed_roots (display_name, locator, platform, created_at, status, saf_owner)
+      VALUES (?, ?, ?, ?, ?, ?)
+      $bindLegacy
       RETURNING *
       ''',
       [
@@ -25,8 +33,15 @@ final class IndexedRootRepository {
         platform.name,
         createdAt.millisecondsSinceEpoch,
         status.name,
+        safOwner,
       ],
     );
+    if (rows.isEmpty) {
+      throw const DatabaseException(
+        DatabaseError.constraintViolation,
+        'The root is already registered.',
+      );
+    }
     return _readRoot(rows.single);
   }
 
@@ -79,6 +94,7 @@ final class IndexedRootRepository {
       id: row['id'] as String,
       displayName: row['display_name'] as String,
       locator: row['locator'] as String,
+      safOwner: row['saf_owner'] as String?,
       platform: IndexedPlatform.values.byName(row['platform'] as String),
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         row['created_at'] as int,

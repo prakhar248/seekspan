@@ -9,6 +9,7 @@ import 'database_exception.dart';
 import 'database_migrations.dart';
 
 part 'database_worker.dart';
+part 'index_publication.dart';
 
 typedef DatabaseRow = Map<String, Object?>;
 
@@ -29,7 +30,7 @@ final class DatabaseCapabilities {
 /// One instance owns one worker. Open it when the index is first needed and
 /// share it across repositories. Its owner must await [close] when finished.
 final class DatabaseService {
-  DatabaseService._() {
+  DatabaseService._(this.databasePath) {
     _events.listen(_handleEvent);
   }
 
@@ -47,6 +48,7 @@ final class DatabaseService {
     }
   }
 
+  final String databasePath;
   final _events = ReceivePort();
   final _ready = Completer<DatabaseCapabilities>();
   final _pending = <int, Completer<Object?>>{};
@@ -82,7 +84,7 @@ final class DatabaseService {
       );
     }
 
-    final service = DatabaseService._();
+    final service = DatabaseService._(path);
     unawaited(service._spawn(path));
     try {
       service.capabilities = await service._ready.future.timeout(
@@ -191,6 +193,34 @@ final class DatabaseService {
     return pending.future;
   }
 
+  bool _indexWaiting = false;
+
+  /// One indexing operation may wait for admission while the 64 worker slots
+  /// are full. Retry only a local admission rejection, never an executed write.
+  Future<T> admitIndexRequest<T>(Future<T> Function() request) async {
+    while (true) {
+      try {
+        return await request();
+      } on DatabaseException catch (error) {
+        if (error.kind != DatabaseError.busy ||
+            error.sqliteCode != null ||
+            _indexWaiting) {
+          rethrow;
+        }
+        if (_pending.length < _maxPendingRequests) continue;
+        _indexWaiting = true;
+        try {
+          await _pending.values.first.future.then<void>(
+            (_) {},
+            onError: (Object _) {},
+          );
+        } finally {
+          _indexWaiting = false;
+        }
+      }
+    }
+  }
+
   /// SQL comes from trusted repository code. Bind metadata as arguments.
   Future<List<DatabaseRow>> select(
     String sql, [
@@ -217,6 +247,10 @@ final class DatabaseService {
     }
     await _send(_DatabaseOperation.batch, sql, batch);
   }
+
+  Future<DatabaseRow> publishIndex(String run, int expectedFiles) async =>
+      await _send(_DatabaseOperation.publish, '', [run, expectedFiles])
+          as DatabaseRow;
 
   /// Finishes already accepted requests before closing the native connection.
   Future<void> close() {

@@ -1,6 +1,6 @@
 # Threat model
 
-**Status — design for review.** The application has a database foundation and standalone Windows and Android metadata scanners. Peer and transfer controls describe work required for v0.1.0. The message formats and identity rules are in the [peer protocol](PROTOCOL.md).
+**Status — design for review.** The application has a transactional metadata index and Windows and Android scanners. Peer and transfer controls describe work required for v0.1.0. The message formats and identity rules are in the [peer protocol](PROTOCOL.md).
 
 ## Assets and boundaries
 
@@ -49,3 +49,11 @@ The OS and its installed provider are trusted to enforce tree containment and re
 A LAN observer may see presence, endpoint addresses, timing and approximate transfer size. A recipient learns each query sent to it and the metadata or content it is authorized to receive. Withdrawing a root prevents future authorized reads on the serving device. It cannot erase prior downloads, prior observations or cached copies outside Seekspan.
 
 Review the pairing UX and TLS provider integration before connecting real personal devices. Validate opened-file containment on Windows and grant loss and failed publication on Android with the actual adapters. Record measured resource limits and unresolved platform guarantees in the relevant ADR and test plan. Revisit this model before adding offline catalogs, background availability or internet routing. [Secure peer communication ADR](adr/0004-secure-peer-communication.md) · [Testing](TESTING.md) · [Reporting security issues](../SECURITY.md)
+
+## Transactional refresh boundary
+
+Both published rows and staging contain sensitive names and local locators. Staging lives inside the existing private database and sidecars covered by the Android backup exclusions. Deleting staging frees pages for reuse. SQLite pages, WAL frames and OS backups may retain earlier bytes. Local database encryption and secure erasure remain outside this milestone.
+
+A root registration authorizes local indexing only. The coordinator checks live Windows directory access or the Android owner's current persisted read before starting and before publication. The Windows worker excludes protected directories and follows its existing handle-relative traversal policy. The Android scanner holds its existing query lease. An authorization check and a SQLite commit cannot be atomic across the OS boundary. A revoke, replacement or move immediately after a check can make published observations stale. Future search disclosure and retrieval must verify current grants, and retrieval must reopen and validate the object. Retained metadata from an unsuccessful refresh is private history and conveys no present access rights.
+
+The coordinator stages metadata only. Normal progress contains counts, phases and opaque operation IDs. Diagnostic categories and scanner issue kinds omit private locators and provider messages. Unsuccessful runs cannot reconcile deletions. Root removal cascades through database metadata and releases only the local SAF claim. See the [publication ADR](adr/0005-transactional-index-publication.md).

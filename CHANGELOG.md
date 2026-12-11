@@ -4,6 +4,8 @@
 
 ### Added
 
+- Transactional indexing for manually authorized Windows and Android roots. Schema v2 stages metadata per run, preserves matching file IDs, reconciles deletions on complete refresh, and recovers abandoned attempts. Added crash, reconciliation and device harnesses and an end-to-end Windows benchmark.
+
 - Standalone Android SAF tree authorization and metadata scanning with persisted read-grant ownership, bounded pulls, cancellation and partial-coverage reporting. Added a synthetic device harness, Kotlin instrumentation tests and Dart channel tests.
 
 - Seekspan application shell with five destinations, a desktop navigation rail and a mobile navigation bar.

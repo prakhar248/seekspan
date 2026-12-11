@@ -9,6 +9,7 @@ final class IndexedRoot {
     required this.locator,
     required this.platform,
     required this.createdAt,
+    this.safOwner,
     required this.lastIndexedAt,
     required this.status,
   });
@@ -20,6 +21,7 @@ final class IndexedRoot {
   /// access semantics and must be interpreted by their platform adapters.
   final String locator;
   final IndexedPlatform platform;
+  final String? safOwner;
   final DateTime createdAt;
   final DateTime? lastIndexedAt;
   final IndexedRootStatus status;
