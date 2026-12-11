@@ -14,7 +14,45 @@ The packaged Android manifest and both XML resources were checked for the databa
 
 Run `flutter test test/file_scanner_test.dart test/windows_file_scanner_test.dart --reporter expanded`. The adapter suite uses a fresh NTFS temp directory for each test. It covers metadata and filename rules, empty and deep trees, failed roots, private directories and hard links, hidden and offline attributes, path rejection, cancellation, backpressure and repeat scans. The ACL test uses an actual temporary NTFS deny rule and restores it at teardown. The removal and replacement tests change entries after the worker has read a native directory page and before it opens the affected entries. The junction fixtures cover an escape, a cycle, junction ancestry and replacement during traversal. The offline attribute fixture exercises the exclusion policy without a real cloud provider.
 
-The Windows-only suite is skipped on other hosts. The shared suite there checks that the adapter reports unsupported platform without loading Windows DLLs. The Windows symlink fixture reports a skip if the OS denies creation. The application-factory regression replaces the storage provider with synthetic paths, opens the actual default SQLite database there and checks that the scanner excludes it and the synthetic app cache without optional paths. Native scanner tests run the adapter on Windows, whereas Flutter Windows and Android build commands check application compilation and packaging. Android SAF enumeration has no runtime implementation in this milestone.
+The Windows-only suite is skipped on other hosts. The shared suite there checks that the adapter reports unsupported platform without loading Windows DLLs. The Windows symlink fixture reports a skip if the OS denies creation. The application-factory regression replaces the storage provider with synthetic paths, opens the actual default SQLite database there and checks that the scanner excludes it and the synthetic app cache without optional paths. Native scanner tests run the adapter on Windows, whereas Flutter Windows and Android build commands check application compilation and packaging.
+
+## Android SAF validation
+
+Run `flutter test test/android_file_scanner_test.dart` on any Flutter test host. These tests use a controlled MethodChannel messenger for picker replies, errors, pause, cancellation races, overlap, malformed payloads and single terminal delivery. They exercise the Dart adapter without Android.
+
+`SafStorageTest` uses AndroidJUnitRunner on a device or emulator. Its eight instrumentation tests use real Android cursors, document URI builders and cancellation signals, controlled query results and an injected grant backend. They exercise empty, deleted and nested trees, nullable fields, zero sizes, partial and virtual documents, malformed rows, repeated IDs, depth limits, failed/loading cursors, revocation, grant sharing, cancellation and cursor/lease cleanup. The host Flutter suite cannot run these tests. A separate emulator job running `:app:connectedDebugAndroidTest` would automate them. The existing Ubuntu Flutter job keeps its current responsibilities. AndroidX test runner and JUnit are instrumentation-only dependencies.
+
+### Repeating the picker smoke test
+
+Use an isolated package and a fresh disposable folder named `Documents/SeekspanSafFixture36` on primary shared storage. Create a three-byte `same.bin`, a four-byte `nested/same.bin`, an empty `nested/雪.TXT` and a `bench` directory containing at least 97 generated empty files. The harness only scans the exact fixture locator. The hardcoded picker hint and fixture identity are test data specific to ExternalStorageProvider. Production code never derives document IDs from relative paths.
+
+Resolve Flutter packages first. On a physical device with Seekspan installed, build the alternate entry point with a temporary Gradle init script outside the project. This keeps the production package and its existing grants separate. For example, save the following as `fixture.gradle` in a temporary directory.
+
+```groovy
+allprojects {
+    plugins.withId("com.android.application") {
+        androidComponents.finalizeDsl { dsl ->
+            dsl.defaultConfig.applicationId = "com.seekspan.safsmoke.fixture36"
+        }
+    }
+}
+```
+
+From `android/`, run the Gradle wrapper with `--init-script <path-to-fixture.gradle> "-Ptarget=tool/saf_smoke.dart" "-Ptarget-platform=android-arm64" :app:assembleDebug :app:assembleDebugAndroidTest`. Verify both package IDs in the APK output metadata before installing them. Launch the fixture activity and tap **Authorize fixture**. Cancel once to exercise picker cancellation, then choose only the synthetic directory. Tap **Verify fixture**, then **Cancel scan**. Force-stop and reopen the fixture app. Verify again before using **Release fixture**. Confirm that read access is absent. For an automated replay after manual authorization, launch the fixture activity in a fresh process with `--esal dart_entrypoint_args replay-fixture`. This variant scans, cancels, releases and attempts a scan after release. It logs only fixed status codes, counts and elapsed time. Uninstall both disposable packages and remove only the generated fixture after testing.
+
+### OnePlus Nord 4 results, 2026-12-11
+
+The integration run passed all eight Kotlin instrumentation tests on the phone. On Windows x64, dependency resolution, Dart formatting, Flutter analysis and the full Flutter test command passed (67 tests, two skips). The non-Windows platform check was inapplicable and Windows denied symlink creation for one fixture. Both the Windows x64 and Android ARM64 release builds succeeded. The Ubuntu workflow was inspected but was not executed for this uncommitted local change.
+
+The connected CPH2661 ran Android 16, API 36, arm64-v8a. The owner selected the synthetic tree in the system picker. The isolated debug app confirmed a persisted read, verified distinct tree-scoped URI locators for duplicate names, nested relative paths, the Unicode zero-byte file and its lowercase extension. A scan cancelled after a batch returned cancelled. A cold process restart rescanned the same 100 files in 211 ms without prompting. The sorted filename, size and modification-time fingerprint of the 100 fixture files matched before and after scanning and cancellation. After explicit release, the OS reported no persisted read and a fresh scan returned rootFailed/accessDenied. The earlier SQLite runtime, persistence and FTS5 evidence above is from a separate milestone.
+
+| Files | Scan wall time | Fixture preparation outside timer |
+| ---: | ---: | --- |
+| 100 | 203 ms | Initial creation measured separately from traversal; no dedicated creation timing recorded. |
+| 1,000 | 2,482 ms | Adding 900 empty files took 8.013 s. |
+| 10,000 | 36,522 ms | Adding 9,000 empty files took 97.549 s. |
+
+These are individual debug observations using the system ExternalStorageProvider on primary shared storage. Each tree contained the same three named fixtures and flat generated siblings under `bench`. The Dart stopwatch covers subscription through terminal delivery, including channel decoding and collecting observations. Fixture creation, picker interaction and final assertions are outside the timer. The 10,000-file replay ran in a fresh process with the phone locked. Cache state and thermal conditions were uncontrolled. Release performance, removable storage, alternate OEMs, recreation during a live picker and actual device-wide permission revocation during a query remain unmeasured.
 
 ## Windows scanner benchmark
 

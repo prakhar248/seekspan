@@ -4,6 +4,8 @@
 
 ### Added
 
+- Standalone Android SAF tree authorization and metadata scanning with persisted read-grant ownership, bounded pulls, cancellation and partial-coverage reporting. Added a synthetic device harness, Kotlin instrumentation tests and Dart channel tests.
+
 - Seekspan application shell with five destinations, a desktop navigation rail and a mobile navigation bar.
 - Material 3 light and dark themes with an in-session System, Light or Dark appearance setting.
 - Search preview and placeholder states for devices, indexed folders and transfers.

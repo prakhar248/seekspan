@@ -1,6 +1,6 @@
 # Seekspan architecture
 
-**Status** — The Flutter shell, local SQLite foundation and standalone Windows scanner are implemented. The system diagrams describe the planned v0.1.0 application.
+**Status** — The Flutter shell, local SQLite foundation and standalone Windows and Android scanners are implemented. The system diagrams describe the planned v0.1.0 application.
 
 ## One index per device
 
@@ -71,7 +71,7 @@ A file batch accepts up to 500 rows for a root. It reuses one bound upsert state
 
 ## Windows scanner foundation
 
-`FileScanner.scan(authorizedRootLocator)` starts one lazy `ScanSession`. Its single-subscription stream sends immutable `ScanBatch` values containing observations, path-free issues and cumulative counts. `summary` completes after cleanup and distinguishes `complete`, `incomplete`, `cancelled` and `rootFailed`. The caller consumes the stream or cancels the session. The contract leaves locator syntax and grant validation to the adapter. An Android adapter can use the same contract for SAF tree and document references and omit unavailable relative paths or metadata.
+`FileScanner.scan(authorizedRootLocator)` starts one lazy `ScanSession`. Its single-subscription stream sends immutable `ScanBatch` values containing observations, path-free issues and cumulative counts. `summary` completes after cleanup and distinguishes `complete`, `incomplete`, `cancelled` and `rootFailed`. The caller consumes the stream or cancels the session. The contract leaves locator syntax and grant validation to the adapter. The Android adapter uses the same contract for SAF tree and document references and omits unavailable relative paths or metadata.
 
 Each `ScannedFile` holds the original name, lowercase final extension without the dot, private locator, optional relative display path, byte size, UTC Unix epoch milliseconds and a MIME hint. A leading dot alone, a final dot or the absence of dots yields an empty extension. Windows uses `/` between relative display components and an opaque verbatim volume-GUID path for the locator. The MIME table covers common filename suffixes and leaves unknown types null. The adapter reads metadata only. A future coordinator assigns database IDs and persistence timestamps.
 
@@ -86,6 +86,38 @@ Each consumer request permits at most 32 traversal steps and one batch. A paused
 Work is linear in entries visited plus the total length of emitted paths and the supplied root and exclusion paths. Traversal state is linear in active depth, with one fixed-size native page per level, bounded observation batches and handles for validated root and exclusion ancestry. The number of sibling files or directories does not grow the traversal stack or Dart queue. Consumers own any longer-lived buffering.
 
 Policy exclusions contribute to skip counts. A failed entry open, changed object, disappearance after enumeration or unreadable subtree contributes a structured issue and makes the scan incomplete. A failure opening or starting enumeration of the root is a root failure. A completed traversal is an observation of a changing tree and may miss changes made after a name was visited. Until the scanner can supply per-subtree coverage, an incomplete scan cannot authorize removal from the previous index anywhere in that root.
+
+## Android SAF scanner
+
+`AndroidStorageAccess` and `AndroidFileScanner` share one versioned MethodChannel. MainActivity uses FlutterFragmentActivity to supply the AndroidX activity result registry and registers an engine-scoped Kotlin handler. An engine-specific picker key survives activity reattachment to that engine. A full activity detach fails a pending picker. Process death loses the in-flight request. A fresh engine requires a fresh picker request and can reopen grants committed earlier.
+
+The picker requests a read, persistable tree grant with the local-only hint. The optional initial directory only positions the picker. Check the returned read flag, validate the exact tree shape and installed provider, then inspect the OS persisted grants. A temporary-only result without an existing persisted read fails. After taking the read bit, check the OS grant again. Selection cancellation returns null. A missing grant, rejected provider, persistence failure and picker conflict have separate path-free error codes.
+
+The system ExternalStorageProvider at `com.android.externalstorage.documents` is the allowlisted provider. Validate its exact package and system-app flag through a targeted manifest visibility declaration. Its eligible local shared volumes include primary shared storage and mounted local volumes exposed by that provider under the same policy. Only primary shared storage has device evidence. OEM alternatives, cloud providers, DownloadsProvider and MediaDocumentsProvider are outside this adapter. The provider, not the scanner, interprets opaque volume and document identifiers. [AOSP ExternalStorageProvider](https://android.googlesource.com/platform/frameworks/base/+/840c617c3869222132748fb54f4126f19605de0e/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java)
+
+The caller supplies a stable owner key per independent root registration (1–128 ASCII letters, digits, dots, hyphens or underscores). Re-selecting for the same owner and exact URI is idempotent. Independent owners can share a grant. Release removes that owner's claim and only drops a known managed grant after the last claim and active lease disappear. A busy release can be retried after scan cleanup. Untracked pre-existing grants remain held. Check persisted read and validate the root document independently on every scan. An OS grant may outlive a deleted directory.
+
+### In-process channel protocol
+
+| Method on `com.seekspan.seekspan/saf.v1` | Request and reply |
+| --- | --- |
+| `pick` | Owner and optional initialTree. Returns a canonical tree URI after persistence, null on picker cancellation, or a structured platform error. |
+| `hasRead`, `release` | Exact tree, plus owner for release. Replies are a persisted-read boolean or released / retained / absent. |
+| `start` | Tree. Returns a native UUID. One active session per engine. A competing start fails busy. Validation and provider I/O start on the first pull. |
+| `next` | Session ID. Returns files, issues, cumulative progress, nullable status and nullable terminal issue. One outstanding pull. A terminal page closes the session before delivery. |
+| `cancel` | Session ID. Signals an active query on a separate executor and acknowledges after serialized cleanup. Cancellation after the terminal page is idempotent. |
+
+Each file map carries name, URI, display path, size, modified time and MIME. Each issue is an operation/kind pair. Progress holds discovered files, visited directories, skipped files, skipped directories and errors in that order. Dart validates page size, counts, statuses and document URI membership in the exact tree envelope. Dart constructs immutable batches and uses the shared final-extension function. An explicit cancel also works before listening and while paused. A pause permits one outstanding response. Subscription cancellation uses the same shutdown path. Exactly one Dart summary settles independently of a paused listener; explicit cancellation reports the last decoded progress.
+
+### Traversal and coverage
+
+One bounded worker executor owns the root check, cursor stack and grant operations. A second bounded executor can signal a blocked provider. A depth-first iterative walk queries document ID, name, MIME, size, modification time and flags together. It constructs root, child and document URIs with DocumentsContract builders. Each pull advances up to 32 row/EOF steps, opening a child cursor when needed. There is no per-file metadata query, pagination requirement, sort requirement or content access.
+
+The directory MIME identifies folders. Virtual and partial documents are policy skips. Missing identity, name, flags or MIME prevent reliable classification and produce an issue. Preserve duplicate display names; a repeated document ID, including a cycle, is an issue. Return the original name, provider MIME and optional display path. Unsafe components (separators, controls or dot navigation), unsafe ancestors and overlong display paths yield null paths. Keep zero-byte size. Missing size or time is null. This provider's zero modification time means unknown. Positive times are Unix epoch milliseconds. The scanner assigns no database IDs.
+
+Expected traversal work is linear in visited rows plus processed identifier and display-path lengths, excluding provider costs. Client state includes one cursor and bounded display prefix per active level, one batch and a hash set of all visited identifiers. Depth is capped at 32 frames including the root. The set is capped at 100,000 identifiers and two million UTF-16 units. Exceeding a cap ends coverage with an issue. Provider-side materialization and Android cursor windows have their own memory costs; the adapter cannot bound provider internals.
+
+Null, loading and error cursors are failures. Root validation or an initial root enumeration failure gives rootFailed. Malformed entries and failed subdirectories produce issues and allow accessible siblings to continue. Permission loss or inability to continue after observing root rows ends incomplete. Recheck the persisted grant between pulls and at completion. Explicit cancellation signals the query and releases cursors and the lease when the provider returns. Engine detach rejects pending calls and schedules the same signal and worker cleanup. A provider that ignores cancellation can delay cleanup. Use only complete coverage to propose removals from a prior index.
 
 ## Planned indexing workflow
 
