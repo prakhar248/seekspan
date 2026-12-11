@@ -2,7 +2,9 @@
 
 These instructions apply throughout the repository.
 
-- Start with `git status --short --branch`, the [MVP scope](docs/MVP.md) and the files involved. Preserve existing user changes. The current baseline is the Flutter counter and its widget test.
+The responsive Flutter application shell and local SQLite metadata foundation are implemented. The shell includes navigation, appearance settings and placeholder feature screens. The SQLite layer owns its connection in a worker isolate and provides schema migrations, async repositories and transactional batches. Folder selection, scanning, search, peer discovery, pairing and transfers are planned. See the [architecture](docs/ARCHITECTURE.md#local-index-foundation), [SQLite ADR](docs/adr/0002-use-sqlite.md) and [testing plan](docs/TESTING.md).
+
+- Start with `git status --short --branch`, the [MVP scope](docs/MVP.md) and the files involved. Preserve existing user changes.
 - Work in milestones with a demonstrable outcome. Keep diffs focused. Review proposed packages, native capabilities and protocol changes against the relevant ADR before relying on them. Record the reasoning and platform evidence when a decision changes.
 - Keep search, indexing and access rules in shared Dart where practical. Hide native file operations behind a small interface. Represent Windows locators and Android SAF document URIs explicitly. Exercise file operations on both platforms.
 - Enumerate only user-authorized roots. Keep traversal, database work, hashing and bulk I/O off the UI thread. Use bounded work queues and parameterized SQL. Cover inaccessible subtrees and interrupted refreshes with tests.
