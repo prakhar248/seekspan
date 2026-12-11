@@ -2,7 +2,7 @@
 
 *Your files. All your devices. One search.*
 
-Seekspan is in **early development**. The Flutter application shell opens to a search preview and includes Devices, Index, Transfers and Settings. Navigation adapts to the available width. Settings can follow the system appearance or switch to Light or Dark for the current session. File indexing, device pairing, search and transfers are planned for v0.1.0.
+Seekspan is in **early development**. The Flutter application shell opens to a search preview and includes Devices, Index, Transfers and Settings. Navigation adapts to the available width. Settings can follow the system appearance or switch to Light or Dark for the current session. The local SQLite foundation can persist root and file metadata. Folder selection, filesystem indexing, search, device pairing and transfers are planned for v0.1.0.
 
 ## How the MVP is meant to work
 
@@ -19,7 +19,11 @@ flutter devices
 flutter run -d windows
 ```
 
-For Android, enable debugging on the test device and run `flutter run -d <device-id>` with the identifier from `flutter devices`. Run `flutter test` to check navigation, appearance and placeholder screens. The manifest's `1.0.0+1` is the scaffold version. The product roadmap begins at v0.1.0.
+For Android, enable debugging on the test device and run `flutter run -d <device-id>` with the identifier from `flutter devices`. Run `flutter test` to exercise the shell and temporary on-disk SQLite databases. The manifest's `1.0.0+1` is the scaffold version. The product roadmap begins at v0.1.0.
+
+## Local index foundation
+
+When a caller opens the database, Seekspan stores `seekspan.db` in the operating system's application-support directory. The Index and Search previews do not open it. The database stores metadata and opaque local locators. Android's app-private index is excluded from platform backup and device transfer. Seekspan uses standard SQLite without database-level encryption. See the [schema and worker design](docs/ARCHITECTURE.md#local-index-foundation) and [dependency decision](docs/adr/0002-use-sqlite.md).
 
 ## Project documents
 
@@ -31,5 +35,5 @@ For Android, enable debugging on the test device and run `flutter run -d <device
 | Proposed peer messages and authorization | [Protocol](docs/PROTOCOL.md) |
 | Trust boundaries, threats and residual risks | [Threat model](docs/THREAT_MODEL.md) |
 | Platform tests and benchmark methodology | [Testing](docs/TESTING.md) |
-| Reasons for the proposed design | [Flutter](docs/adr/0001-choose-flutter.md) · [SQLite](docs/adr/0002-use-sqlite.md) · [Federated search](docs/adr/0003-federated-search.md) · [Secure peer communication](docs/adr/0004-secure-peer-communication.md) |
+| Reasons for the architecture choices | [Flutter](docs/adr/0001-choose-flutter.md) · [SQLite](docs/adr/0002-use-sqlite.md) · [Federated search](docs/adr/0003-federated-search.md) · [Secure peer communication](docs/adr/0004-secure-peer-communication.md) |
 | Working in this repository | [Development instructions](AGENTS.md) · [Changelog](CHANGELOG.md) · [Security reporting](SECURITY.md) |

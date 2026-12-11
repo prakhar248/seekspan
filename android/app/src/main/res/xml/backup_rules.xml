@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- path_provider uses the app's internal files directory. -->
+    <exclude domain="file" path="seekspan.db" />
+    <exclude domain="file" path="seekspan.db-wal" />
+    <exclude domain="file" path="seekspan.db-shm" />
+    <exclude domain="file" path="seekspan.db-journal" />
+</full-backup-content>

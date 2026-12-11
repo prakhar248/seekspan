@@ -1,6 +1,6 @@
 # Seekspan architecture
 
-**Status** — Proposed design for v0.1.0. The repository contains the Flutter application shell. The components below describe the work ahead.
+**Status** — The Flutter shell and local SQLite foundation are implemented. The diagrams describe the planned v0.1.0 application.
 
 ## One index per device
 
@@ -54,7 +54,22 @@ The UI owns selection, consent, progress and cancellation. Dart services coordin
 
 Paths, content URIs and private locators stay on the owning device. Persist a SAF grant only when the provider and returned flags allow it. Check the grant after restart and when opening the item. A revoked grant disables the root and prompts the owner to select it again. Removing a root withdraws it immediately and removes its index rows. Withdrawing a peer's sharing grant affects that peer's access while preserving the owner's local index. [Android SAF documentation](https://developer.android.com/training/data-storage/shared/documents-files)
 
-## Indexing workflow
+## Local index foundation
+
+`DatabaseService.open()` resolves `seekspan.db` through `path_provider` in the OS application-support directory. On Android this is the app's internal files directory. Android backup rules exclude the database and its journal, WAL and shared-memory sidecars from cloud backup and device transfer. On Windows the plugin uses the per-user Roaming AppData folder, which is subject to Windows profile policies. Tests supply an absolute path within a fresh temporary directory. The shell does not open the database because the placeholder screens have no index consumer.
+
+| Table | Version 1 columns and integrity |
+| --- | --- |
+| `indexed_roots` | `id` (primary key), `display_name`, `locator`, `platform`, `created_at`, nullable `last_indexed_at`, and `status`. Exact `(platform, locator)` values are unique. Platform is `windows` or `android`. Status is `pending`, `indexed`, or `inaccessible`. |
+| `files` | `id` (primary key), `root_id`, `name`, `extension`, `locator`, `indexed_at`, and nullable `relative_path`, `size_bytes`, `modified_at`, and `mime_type`. Size must be nonnegative when present. The enforced root foreign key cascades on metadata deletion. Exact `(root_id, locator)` values are unique. The `(root_id, id)` index supports per-root pagination and cascade lookups. |
+
+Both tables use SQLite strict typing. Timestamps are integer Unix epoch milliseconds and read back as UTC. A missing size or timestamp uses SQL NULL. An empty extension represents a file without an extension. The repository lowercases the supplied final extension and strips its leading dot. SQLite generates opaque IDs independently of locators. An upsert matches the exact root and locator and preserves the existing ID. A filesystem rename may change the locator and produce a new ID. Windows path equivalence and SAF document identity belong in the future platform adapters.
+
+One long-lived isolate owns the database connection and prepared statements. Repositories bind metadata as SQL parameters and exchange results asynchronously with the worker. One request completes before the worker starts the next. The service caps in-flight requests at 64, identifies replies by request ID, fails outstanding work on unexpected termination, and drains accepted requests on close. Root and file lists use a last-ID cursor and return at most 200 rows. Each page reflects the database at the time of its query.
+
+A file batch accepts up to 500 rows for a root. It reuses one bound upsert statement within `BEGIN IMMEDIATE` and rolls back the batch on failure, including changes to previously saved rows. A future refresh can stage observations separately and use the same transaction boundary to publish metadata updates and removals together. Separate committed batches already affect the visible index. See the [SQLite ADR](adr/0002-use-sqlite.md) for schema upgrades, journaling and capability detection.
+
+## Planned indexing workflow
 
 ```mermaid
 flowchart TD
