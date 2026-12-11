@@ -1,6 +1,6 @@
 # Threat model
 
-**Status — design for review.** The application has a database foundation and a standalone Windows metadata scanner. Peer and transfer controls describe work required for v0.1.0. The message formats and identity rules are in the [peer protocol](PROTOCOL.md).
+**Status — design for review.** The application has a database foundation and standalone Windows and Android metadata scanners. Peer and transfer controls describe work required for v0.1.0. The message formats and identity rules are in the [peer protocol](PROTOCOL.md).
 
 ## Assets and boundaries
 
@@ -35,6 +35,14 @@ Controlled fixtures verify that the pinned Dart runtime classifies NTFS junction
 The application scanner factory always supplies standard application support and app cache. The default SQLite database and its sidecars fall under application support. The coordinator registers any additional Seekspan-private storage, including a custom database parent, before starting scans. The scanner reads the protected directory identities without enumerating them. It matches by volume and file ID so alternate casing and short names cannot bypass the exclusion. A name outside a protected directory that aliases a multiply linked file is omitted after a metadata-only identity check. A file moved into ordinary storage with only one remaining link has no private-directory ancestry to identify it. Keep private files inside protected directories. Windows names and locators remain local and are absent from structured issues and progress. Only the local consumer receives the observations.
 
 Handle-relative operations and identity checks narrow the race window, but enumeration is not a filesystem snapshot or a race-proof authorization boundary. NTFS can change between observations and emitted locators can go stale. File attributes can change after inspection and an entry removed before enumeration may leave no observation or error. The scanner assumes normal local NTFS and trusted filesystem drivers. Tests cover offline attributes but do not exercise a live cloud provider. Before a future retrieval, recheck the current grant and private exclusions, validate the opened object under the current authorized root, and use the verified handle to read bytes. Fail closed if these checks cannot establish scope.
+
+## Android SAF boundary
+
+The scanner accepts canonical tree URIs for the system-installed `com.android.externalstorage` package at its ExternalStorageProvider authority. Android mediates access to descendants. The picker’s local-only hint helps selection. A provider can advertise `Root.FLAG_LOCAL_ONLY` itself, so neither signal authenticates an unknown provider. Android 11 and later restrict selecting volume roots, the Download root and protected Android/data and Android/obb locations. Keep the database, support files and credentials inside app-private storage, outside the provider’s shared-storage namespace. [Android storage restrictions](https://developer.android.com/training/data-storage/shared/documents-files#access-restrictions) · [Root locality flag](https://developer.android.com/reference/android/provider/DocumentsContract.Root#FLAG_LOCAL_ONLY)
+
+Only the read bit is persisted. The ownership ledger stores a digest of the exact URI and caller-supplied owner keys in private, backup-excluded preferences. A digest can be guessed for predictable names. Keep owner keys free of filenames, credentials and other identifying information. A crash between OS grant acquisition and recording ownership can leave a grant of unknown ownership. Preserve that grant on release. Device settings or clearing app data can revoke it. All app features using a managed grant must participate in the same ownership and lease protocol.
+
+The OS and its installed provider are trusted to enforce tree containment and report shared local storage accurately. Removable media, concurrent renames, revocation and provider failure can interrupt coverage. Enumeration observes a changing tree. Display paths and MIME hints are presentation data. Future retrieval requires a separate live permission and scope check. Errors exposed to callers contain codes only. The adapter performs metadata queries and never opens streams, thumbnails or raw filesystem paths.
 
 ## Residual exposure and review
 

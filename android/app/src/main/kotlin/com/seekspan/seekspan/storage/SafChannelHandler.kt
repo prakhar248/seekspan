@@ -1,0 +1,226 @@
+package com.seekspan.seekspan.storage
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContracts
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+
+private fun boundedWorker() = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(4))
+
+internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = boundedWorker()
+    private val interrupts = boundedWorker()
+    private val pickerKey = "seekspan.tree." + UUID.randomUUID()
+    private var launcher: ActivityResultLauncher<Intent>? = null
+    private lateinit var channel: MethodChannel
+    private lateinit var permissions: SafPermissionManager
+    private lateinit var createSession: (String) -> SafScanSession
+    private val pending = mutableSetOf<MethodChannel.Result>()
+    private var picking: Pair<String, MethodChannel.Result>? = null
+    private var controlBusy = false
+    private var pulling = false
+    private var cancelling = false
+    private var session: SafScanSession? = null
+    private var sessionId: String? = null
+    private var sessionTree: String? = null
+
+    override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        val context = binding.applicationContext
+        permissions = SafPermissionManager(context)
+        createSession = { root -> SafScanSession(root, permissions::tree, permissions::lease,
+            permissions::endLease, permissions::persisted) { uri, signal ->
+            context.contentResolver.query(uri, columns, null, null, null, signal)
+        } }
+        channel = MethodChannel(binding.binaryMessenger, "com.seekspan.seekspan/saf.v1")
+        channel.setMethodCallHandler(this)
+    }
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        val registry = (binding.activity as? ActivityResultRegistryOwner)?.activityResultRegistry ?: return
+        launcher = registry.register(pickerKey, ActivityResultContracts.StartActivityForResult()) { reply ->
+            val (owner, result) = picking ?: return@register
+            picking = null
+            val data = reply.data
+            when {
+                reply.resultCode == Activity.RESULT_CANCELED -> complete(result, null)
+                reply.resultCode != Activity.RESULT_OK || data?.data == null -> error(result, "invalidRoot")
+                else -> control(result) { permissions.acquire(data.data.toString(), data.flags, owner) }
+            }
+        }
+    }
+
+    override fun onDetachedFromActivityForConfigChanges() { launcher?.unregister(); launcher = null }
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) = onAttachedToActivity(binding)
+    override fun onDetachedFromActivity() {
+        onDetachedFromActivityForConfigChanges()
+        picking?.let { error(it.second, "activityUnavailable") }
+        picking = null
+    }
+
+    private fun complete(result: MethodChannel.Result, value: Any?) {
+        if (pending.remove(result)) result.success(value)
+    }
+
+    private fun error(result: MethodChannel.Result, code: String) {
+        if (pending.remove(result)) result.error(code, null, null)
+    }
+
+    private fun arg(call: MethodCall, key: String, max: Int): String =
+        ((call.arguments as? Map<*, *>)?.get(key) as? String)?.takeIf { it.length in 1..max }
+            ?: fail("invalidArgument")
+
+    private fun owner(call: MethodCall) = arg(call, "owner", 128).also {
+        if (!it.matches(Regex("[a-zA-Z0-9_.-]+"))) fail("invalidArgument")
+    }
+
+    private fun control(result: MethodChannel.Result, action: () -> Any?) {
+        controlBusy = true
+        worker.execute {
+            try {
+                val value = action()
+                main.post { controlBusy = false; complete(result, value) }
+            } catch (e: Exception) {
+                val code = when (e) {
+                    is SafFailure -> e.code
+                    is SecurityException -> "accessDenied"
+                    else -> "ioFailure"
+                }
+                main.post { controlBusy = false; error(result, code) }
+            }
+        }
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        pending.add(result)
+        try {
+            when (call.method) {
+                "pick", "hasRead", "release" -> {
+                    if (controlBusy || picking != null) fail("busy")
+                    when (call.method) {
+                        "pick" -> {
+                            val picker = launcher ?: fail("activityUnavailable")
+                            val initial = (call.arguments as? Map<*, *>)?.get("initialTree")?.let {
+                                val uri = Uri.parse(arg(call, "initialTree", 16384))
+                                if (uri.scheme != "content" || uri.authority != AUTHORITY ||
+                                    uri.pathSegments.size != 2 || uri.pathSegments.first() != "tree") fail("invalidArgument")
+                                DocumentsContract.buildDocumentUri(AUTHORITY, DocumentsContract.getTreeDocumentId(uri))
+                            }
+                            picking = owner(call) to result
+                            try {
+                                picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                                    flags = READ or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                                    putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                                    if (initial != null && Build.VERSION.SDK_INT >= 26)
+                                        putExtra(DocumentsContract.EXTRA_INITIAL_URI, initial)
+                                })
+                            } catch (_: RuntimeException) {
+                                picking = null
+                                fail("activityUnavailable")
+                            }
+                        }
+                        "hasRead" -> {
+                            val uri = arg(call, "tree", 16384)
+                            control(result) { permissions.persisted(permissions.tree(uri)) }
+                        }
+                        else -> {
+                            val uri = arg(call, "tree", 16384)
+                            val owner = owner(call)
+                            if (uri == sessionTree) fail("busy")
+                            control(result) { permissions.release(uri, owner) }
+                        }
+                    }
+                }
+                "start" -> {
+                    if (session != null) fail("busy")
+                    val tree = arg(call, "tree", 16384)
+                    session = createSession(tree)
+                    sessionTree = tree
+                    sessionId = UUID.randomUUID().toString()
+                    complete(result, sessionId)
+                }
+                "next" -> {
+                    val active = session
+                    if (arg(call, "id", 64) != sessionId || active == null) fail("unknownSession")
+                    if (pulling || cancelling) fail("busy")
+                    pulling = true
+                    worker.execute {
+                        try {
+                            val batch = active.next()
+                            main.post {
+                                pulling = false
+                                if (active.finished && !cancelling) clearSession()
+                                complete(result, batch)
+                            }
+                        } catch (_: Exception) {
+                            active.close()
+                            main.post {
+                                pulling = false
+                                if (!cancelling) clearSession()
+                                error(result, "ioFailure")
+                            }
+                        }
+                    }
+                }
+                "cancel" -> {
+                    val id = arg(call, "id", 64)
+                    val active = session
+                    if (id != sessionId || active == null) {
+                        complete(result, null) // Idempotent after an already delivered terminal page.
+                    } else {
+                        if (cancelling) fail("busy")
+                        cancelling = true
+                        val interrupt = interrupts.submit { active.signal.cancel() }
+                        worker.execute {
+                            active.close()
+                            try {
+                                interrupt.get()
+                                main.post { clearSession(); complete(result, null) }
+                            } catch (_: Exception) {
+                                main.post { clearSession(); error(result, "ioFailure") }
+                            }
+                        }
+                    }
+                }
+                else -> { pending.remove(result); result.notImplemented() }
+            }
+        } catch (e: SafFailure) {
+            error(result, e.code)
+        }
+    }
+
+    private fun clearSession() {
+        session = null
+        sessionId = null
+        sessionTree = null
+        cancelling = false
+    }
+
+    override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        channel.setMethodCallHandler(null)
+        onDetachedFromActivity()
+        for (result in pending.toList()) error(result, "detached")
+        val active = session
+        if (active != null && !cancelling) {
+            interrupts.execute { active.signal.cancel() }
+            worker.execute { active.close() }
+        }
+        interrupts.shutdown()
+        worker.shutdown()
+    }
+}

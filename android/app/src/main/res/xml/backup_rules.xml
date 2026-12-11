@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
+    <exclude domain="sharedpref" path="saf_owners.xml" />
     <!-- path_provider uses the app's internal files directory. -->
     <exclude domain="file" path="seekspan.db" />
     <exclude domain="file" path="seekspan.db-wal" />

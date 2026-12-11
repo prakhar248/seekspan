@@ -1,6 +1,6 @@
 # v0.1.0 scope and acceptance
 
-Seekspan's first product release should let a person find a file on either of two running devices and retrieve a verified copy over their LAN. The repository currently contains the Flutter application shell with placeholder feature screens. The following scenarios describe the proposed release.
+Seekspan's first product release should let a person find a file on either of two running devices and retrieve a verified copy over their LAN. The repository currently contains the Flutter application shell with placeholder feature screens. The standalone Android adapter can already select and rescan an authorized local SAF tree in the development harness. Publishing scan results to SQLite and exposing refresh in the production shell remain future milestones. The following scenarios describe the proposed release.
 
 ## Two-device acceptance run
 
