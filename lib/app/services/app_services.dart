@@ -1,0 +1,99 @@
+import 'package:flutter/services.dart';
+
+import '../../core/database/database_service.dart';
+import '../../features/indexing/application/indexing_coordinator.dart';
+import '../../features/indexing/application/indexing_session.dart';
+import '../../features/indexing/data/index_run_repository.dart';
+import '../../features/indexing/data/indexed_root_repository.dart';
+import '../../features/indexing/domain/folder_summary.dart';
+import '../../features/indexing/domain/indexed_root.dart';
+import '../../features/indexing/presentation/index_controller.dart';
+import '../../features/search/data/local_search_repository.dart';
+import '../../features/search/presentation/filename_search_controller.dart';
+
+class AppServices {
+  AppServices(this.index, this.search, this._shutdown);
+  final IndexController index;
+  final FilenameSearchController search;
+  final Future<void> Function() _shutdown;
+  Future<void>? _closing;
+
+  static const _windows = MethodChannel('com.seekspan.seekspan/folders');
+
+  static Future<AppServices> open({
+    String? databasePath,
+    Future<IndexingCoordinator> Function(DatabaseService)? createCoordinator,
+    Future<String?> Function()? pickWindows,
+  }) async {
+    final db = await DatabaseService.open(databasePath: databasePath);
+    IndexingCoordinator? coordinator;
+    try {
+      final engine = coordinator =
+          await (createCoordinator ?? IndexingCoordinator.forApplication)(db);
+      final roots = IndexedRootRepository(db);
+      final repository = LocalSearchRepository(db);
+      Future<FolderSummary> check(
+        ({IndexedRoot root, FolderSummary summary}) row,
+      ) async => await engine.hasAccess(row.root)
+          ? row.summary
+          : row.summary.withOutcome(IndexOutcome.unauthorized);
+      final folders = <FolderSummary>[];
+      while (true) {
+        final page = await roots.summaries(afterId: folders.lastOrNull?.id);
+        for (final row in page) {
+          folders.add(await check(row));
+        }
+        if (page.isEmpty) break;
+      }
+      final search = FilenameSearchController(
+        (scope, after, id) => repository.search(
+          scope.text,
+          extension: scope.extension,
+          rootId: scope.rootId,
+          after: after,
+          requestId: id,
+        ),
+      );
+      final index = IndexController(
+        initial: folders,
+        android: engine.platform == IndexedPlatform.android,
+        lookup: IndexRunRepository(db).lookup,
+        pick: () async {
+          final IndexedRoot? root;
+          if (engine.platform == IndexedPlatform.android) {
+            root = await engine.pickAndroid(null);
+          } else {
+            final path =
+                await (pickWindows?.call() ??
+                    _windows.invokeMethod<String>('pick'));
+            if (path == null) return null;
+            root = await engine.registerWindows(path, path.split(r'\').last);
+          }
+          return root == null ? null : FolderSummary.registered(root);
+        },
+        start: engine.refresh,
+        unregister: engine.remove,
+        read: (id) async => check((await roots.summaries(onlyId: id)).single),
+        changed: search.indexChanged,
+      );
+      return AppServices(index, search, () async {
+        try {
+          await engine.dispose();
+        } finally {
+          await db.close();
+        }
+      });
+    } catch (_) {
+      await coordinator?.dispose();
+      await db.close();
+      rethrow;
+    }
+  }
+
+  Future<void> close() => _closing ??= _close();
+  Future<void> _close() async {
+    search.dispose();
+    index.dispose();
+    await _shutdown();
+  }
+}

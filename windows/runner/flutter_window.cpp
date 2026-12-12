@@ -1,8 +1,56 @@
 #include "flutter_window.h"
 
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
+
 #include <optional>
 
+#include "utils.h"
+
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+using Microsoft::WRL::ComPtr;
+using Value = flutter::EncodableValue;
+
+// The runner initializes COM in an STA. Leave authorization to the coordinator.
+void PickFolder(HWND owner, flutter::MethodResult<Value>& result) {
+  ComPtr<IFileOpenDialog> dialog;
+  FILEOPENDIALOGOPTIONS options;
+  if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                              IID_PPV_ARGS(&dialog))) ||
+      FAILED(dialog->GetOptions(&options)) ||
+      FAILED(dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM |
+                                FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR |
+                                FOS_DONTADDTORECENT | FOS_NODEREFERENCELINKS))) {
+    result.Error("pickerUnavailable");
+    return;
+  }
+  dialog->SetTitle(L"Choose a folder to index");
+  dialog->SetOkButtonLabel(L"Add folder");
+  const HRESULT response = dialog->Show(owner);
+  if (response == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+    result.Success();
+    return;
+  }
+  ComPtr<IShellItem> item;
+  PWSTR path = nullptr;
+  if (FAILED(response) || FAILED(dialog->GetResult(&item)) ||
+      FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+    result.Error("invalidSelection");
+    return;
+  }
+  const auto selected = Utf8FromUtf16(path);
+  CoTaskMemFree(path);
+  if (selected.empty()) {
+    result.Error("invalidSelection");
+    return;
+  }
+  result.Success(Value(selected));
+}
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -25,6 +73,17 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  flutter::MethodChannel<Value> folders(
+      flutter_controller_->engine()->messenger(), "com.seekspan.seekspan/folders",
+      &flutter::StandardMethodCodec::GetInstance());
+  folders.SetMethodCallHandler(
+      [this](const auto& call, auto result) {
+        if (call.method_name() == "pick") {
+          PickFolder(GetHandle(), *result);
+        } else {
+          result->NotImplemented();
+        }
+      });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

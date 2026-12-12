@@ -5,7 +5,14 @@ import 'package:flutter/foundation.dart';
 import '../domain/scan_event.dart';
 import '../domain/file_scanner.dart';
 
-enum IndexPhase { validating, scanning, checkingAccess, publishing, finished }
+enum IndexPhase {
+  validating,
+  scanning,
+  staging,
+  checkingAccess,
+  publishing,
+  finished,
+}
 
 enum IndexOutcome {
   success,

@@ -30,6 +30,7 @@ internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.M
     private var launcher: ActivityResultLauncher<Intent>? = null
     private lateinit var channel: MethodChannel
     private lateinit var permissions: SafPermissionManager
+    private lateinit var folderName: (Uri) -> String
     private lateinit var createSession: (String) -> SafScanSession
     private val pending = mutableSetOf<MethodChannel.Result>()
     private var picking: Pair<String, MethodChannel.Result>? = null
@@ -43,6 +44,16 @@ internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.M
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         val context = binding.applicationContext
         permissions = SafPermissionManager(context)
+        folderName = { tree ->
+            val document = DocumentsContract.buildDocumentUriUsingTree(
+                tree, DocumentsContract.getTreeDocumentId(tree)
+            )
+            val projection = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            context.contentResolver.query(document, projection, null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) fail("invalidRoot")
+                cursor.getString(0)?.takeIf { it.isNotBlank() }
+            } ?: fail("invalidRoot")
+        }
         createSession = { root -> SafScanSession(root, permissions::tree, permissions::lease,
             permissions::endLease, permissions::persisted) { uri, signal ->
             context.contentResolver.query(uri, columns, null, null, null, signal)
@@ -110,7 +121,7 @@ internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.M
         pending.add(result)
         try {
             when (call.method) {
-                "pick", "hasRead", "release" -> {
+                "pick", "hasRead", "release", "folderName" -> {
                     if (controlBusy || picking != null) fail("busy")
                     when (call.method) {
                         "pick" -> {
@@ -132,6 +143,15 @@ internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.M
                             } catch (_: RuntimeException) {
                                 picking = null
                                 fail("activityUnavailable")
+                            }
+                        }
+                        "folderName" -> {
+                            val uri = arg(call, "tree", 16384)
+                            val claim = owner(call)
+                            control(result) {
+                                val tree = permissions.tree(uri)
+                                if (!permissions.ownedRead(tree, claim)) fail("accessDenied")
+                                folderName(tree)
                             }
                         }
                         "hasRead" -> {

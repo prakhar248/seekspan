@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/devices/presentation/devices_screen.dart';
@@ -5,6 +6,7 @@ import '../../features/indexing/presentation/index_screen.dart';
 import '../../features/search/presentation/search_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/transfers/presentation/transfers_screen.dart';
+import '../services/app_services.dart';
 
 enum _Destination {
   search('Search', Icons.search_outlined, Icons.search),
@@ -23,10 +25,12 @@ enum _Destination {
 class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
+    required this.services,
     required this.themeMode,
     required this.onThemeModeChanged,
   });
 
+  final AppServices services;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
 
@@ -38,6 +42,51 @@ class _AppShellState extends State<AppShell> {
   static const _wideBreakpoint = 720.0;
   static const _extendedRailBreakpoint = 900.0;
 
+  final _searchKey = GlobalKey<SearchScreenState>();
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKey);
+    super.dispose();
+  }
+
+  // Flutter events only. The navigation rail may relinquish primary focus
+  // when a screen is replaced. Never steal focus from a dialog or menu.
+  bool _handleKey(KeyEvent event) {
+    if (event is! KeyDownEvent || ModalRoute.of(context)?.isCurrent != true) {
+      return false;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isAltPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isShiftPressed) {
+      return false;
+    }
+    final trigger = keyboard.isControlPressed
+        ? LogicalKeyboardKey.keyF
+        : LogicalKeyboardKey.f3;
+    if (event.logicalKey != trigger) return false;
+    _find();
+    return true;
+  }
+
+  void _find() {
+    if (_selected == _Destination.search) {
+      _searchKey.currentState?.focusSearch();
+      return;
+    }
+    _select(_Destination.search.index);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _searchKey.currentState?.focusSearch(),
+    );
+  }
+
   _Destination _selected = _Destination.search;
 
   void _select(int index) {
@@ -47,9 +96,14 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final screen = switch (_selected) {
-      _Destination.search => const SearchScreen(),
+      _Destination.search => SearchScreen(
+        key: _searchKey,
+        search: widget.services.search,
+        index: widget.services.index,
+        openIndex: () => _select(_Destination.fileIndex.index),
+      ),
       _Destination.devices => const DevicesScreen(),
-      _Destination.fileIndex => const IndexScreen(),
+      _Destination.fileIndex => IndexScreen(controller: widget.services.index),
       _Destination.transfers => const TransfersScreen(),
       _Destination.settings => SettingsScreen(
         themeMode: widget.themeMode,

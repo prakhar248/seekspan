@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:seekspan/app/app.dart';
 
+import 'support/ui_fixture.dart';
+
 const _emptyStates = {
   'Search': 'No files indexed yet',
   'Devices': 'No paired devices',
@@ -11,25 +13,18 @@ const _emptyStates = {
 };
 
 void main() {
-  testWidgets('Launches into an editable search preview', (tester) async {
+  testWidgets('Launches into editable local search', (tester) async {
     await _launch(tester, const Size(390, 844));
 
-    final input = find.widgetWithText(TextField, 'File name or extension');
+    final input = find.widgetWithText(TextField, 'File name');
     expect(input, findsOneWidget);
-    expect(
-      find.text('Your files. All your devices. One search.'),
-      findsOneWidget,
-    );
+    expect(find.text('This device'), findsOneWidget);
     expect(find.text('No files indexed yet'), findsOneWidget);
-    expect(
-      find.text('Preview only. Search is unavailable in this build.'),
-      findsOneWidget,
-    );
-
     await tester.enterText(input, 'notes.pdf');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
 
+    await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('notes.pdf'), findsOneWidget);
     expect(find.text('No files indexed yet'), findsOneWidget);
   });
@@ -144,7 +139,7 @@ void main() {
 Future<void> _launch(WidgetTester tester, Size size) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
-  await tester.pumpWidget(const SeekspanApp());
+  await tester.pumpWidget(SeekspanApp(initialize: () async => uiFixture()));
   await tester.pumpAndSettle();
 }
 
@@ -165,7 +160,7 @@ Future<void> _verifyDestinations(
     final content = find.text(destination.value);
     if (scroll) {
       await tester.scrollUntilVisible(
-        content,
+        content.hitTestable(),
         100,
         scrollable: find.byWidgetPredicate(
           (widget) =>
@@ -173,6 +168,7 @@ Future<void> _verifyDestinations(
               widget.axisDirection == AxisDirection.down,
         ),
       );
+      await tester.pumpAndSettle();
     }
     expect(content.hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
