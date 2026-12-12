@@ -16,9 +16,9 @@ Seekspan supports local indexing and filename search on Windows and Android. The
 ## Suggested v0.1.0 delivery order
 
 1. **Local index and search.** Maintain the Windows and Android workflows from explicit selection through SQLite publication and local search. Verify retention after access loss and clean up interrupted registrations.
-2. **Peer trust.** Prove identity provisioning, verification, trust persistence and revocation on two physical devices. Add LAN discovery and manual connection using the same verification path.
+2. **Peer trust.** The [diagnostic foundation](adr/0007-peer-identity-and-diagnostics.md) proves explicitly provisioned mTLS in both directions. Next, review native key custody and the production pairing state machine. Test full-fingerprint approval, interrupted confirmation, renewal, durable pins, revocation and session invalidation before authorizing any root. Design explicit discovery consent and Android 17 permissions.
 3. **Federated queries.** Search each authorized index under the peer's grants. Combine results with source attribution, deadlines and partial failure reporting.
 4. **Verified retrieval.** Pull a file in each direction, stream to a user-selected destination, verify the digest and exercise cancellation, access withdrawal and destination errors.
 5. **Release evidence.** Complete the two-device acceptance run, benchmark the targets and record limitations against the corresponding build.
 
-The local slice is implemented on Windows and Android. Only complete scans publish changes. See [local acceptance evidence](TESTING.md#production-local-ui). Before peer work, harden Android grant recovery after interruption, especially orphan claims between grant acquisition and registration. The [publication ADR](adr/0005-transactional-index-publication.md) describes the remaining race.
+The local slice is implemented on Windows and Android. Only complete scans publish changes. See [local acceptance evidence](TESTING.md#production-local-ui). [Android grant recovery](ARCHITECTURE.md#android-permission-recovery) now reconciles interrupted registration and removal. Keep local SAF ownership independent of remote sharing grants.

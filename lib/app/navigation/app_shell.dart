@@ -102,7 +102,9 @@ class _AppShellState extends State<AppShell> {
         index: widget.services.index,
         openIndex: () => _select(_Destination.fileIndex.index),
       ),
-      _Destination.devices => const DevicesScreen(),
+      _Destination.devices => DevicesScreen(
+        loadIdentity: widget.services.identity.initialize,
+      ),
       _Destination.fileIndex => IndexScreen(controller: widget.services.index),
       _Destination.transfers => const TransfersScreen(),
       _Destination.settings => SettingsScreen(

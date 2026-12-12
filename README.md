@@ -2,7 +2,7 @@
 
 *Your files. All your devices. One search.*
 
-Seekspan searches filenames on **this device**. Choose folders, refresh them manually, and search their last complete indexes on Windows x64 or Android ARM64. The local index survives restart. Cross-device search, discovery, pairing, opening files and transfers are unimplemented. Devices and Transfers are previews. Settings applies System, Light or Dark for the current session.
+Seekspan searches filenames on **this device**. Choose folders, refresh them manually, and search their last complete indexes on Windows x64 or Android ARM64. The local index survives restart. Pairing, cross-device search, opening files and transfers remain planned. Settings applies System, Light or Dark for the current session.
 
 ## Search a local folder
 
@@ -13,6 +13,12 @@ Seekspan searches filenames on **this device**. Choose folders, refresh them man
 5. To forget a folder, choose its trash icon and **Remove folder**. This deletes its indexed metadata before cleaning up the registration’s Android claim. Files stay on disk. Removing and adding a folder again requires a fresh index.
 
 On Android, reopening Seekspan checks for [interrupted folder changes](docs/ARCHITECTURE.md#android-permission-recovery). If Index shows pending cleanup or an unconfirmed change, use **Retry check** or reopen the app. Search remains available while folder changes are paused. A lost permission leaves the last published names searchable. To restore a missing read grant, use **Add folder** and explicitly allow the same folder again, then refresh the original registration. A duplicate selection can report that the folder is already registered. Recovery never opens the picker on its own.
+
+## Local device identity
+
+Choose **Devices → Show fingerprint** to create or load this installation's protected P-256 key and see the full public fingerprint. The fingerprint stays local. A failed read can be retried without discarding the existing identity. No network service starts in the normal app.
+
+A [separate diagnostic fixture](docs/TESTING.md#peer-foundation) can advertise a temporary LAN service, resolve untrusted endpoints and exchange a mutually authenticated TLS ping between two test installations. It requires explicit test certificate provisioning. It has no file access protocol. See [identity and transport decisions](docs/adr/0007-peer-identity-and-diagnostics.md).
 
 ## How the MVP is meant to work
 
@@ -55,7 +61,7 @@ The scanner library enumerates metadata for one explicitly authorized local NTFS
 | What ships in v0.1.0 and how to accept it | [MVP scope](docs/MVP.md) |
 | Planned releases through v1.0.0 | [Roadmap](docs/ROADMAP.md) |
 | Components, file access and data flows | [Architecture](docs/ARCHITECTURE.md) |
-| Proposed peer messages and authorization | [Protocol](docs/PROTOCOL.md) |
+| Diagnostic messages and proposed pairing and authorization | [Protocol](docs/PROTOCOL.md) |
 | Trust boundaries, threats and residual risks | [Threat model](docs/THREAT_MODEL.md) |
 | Platform tests and benchmark methodology | [Testing](docs/TESTING.md) |
 | Reasons for the architecture choices | [Flutter](docs/adr/0001-choose-flutter.md) · [SQLite](docs/adr/0002-use-sqlite.md) · [Federated search](docs/adr/0003-federated-search.md) · [Secure peer communication](docs/adr/0004-secure-peer-communication.md) |

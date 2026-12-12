@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 
 import '../../core/database/database_service.dart';
+import '../../core/security/credentials/platform_store.dart';
+import '../../core/security/identity/identity.dart';
 import '../../features/indexing/application/indexing_coordinator.dart';
 import '../../features/indexing/application/indexing_session.dart';
 import '../../features/indexing/data/index_run_repository.dart';
@@ -13,6 +15,7 @@ import '../../features/search/presentation/filename_search_controller.dart';
 
 class AppServices {
   AppServices(this.index, this.search, this._shutdown);
+  final identity = DeviceIdentityService(const PlatformStore());
   final IndexController index;
   final FilenameSearchController search;
   final Future<void> Function() _shutdown;
@@ -113,6 +116,7 @@ class AppServices {
   Future<void> _close() async {
     search.dispose();
     index.dispose();
+    await identity.close();
     await _shutdown();
   }
 }

@@ -1,0 +1,155 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import '../../security/identity/identity.dart';
+
+enum ProtocolFailure implements Exception { invalid, limit, version }
+
+String requestId() {
+  final random = Random.secure();
+  final b = List.generate(16, (_) => random.nextInt(256));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  final hex = b.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
+  return [
+    hex.substring(0, 8),
+    hex.substring(8, 12),
+    hex.substring(12, 16),
+    hex.substring(16, 20),
+    hex.substring(20),
+  ].join('-');
+}
+
+/// One strict HTTP/1.1 profile. No generic HTTP parser, proxy, redirects,
+/// chunking, compression, pipelining, optional headers or connection reuse.
+class DiagnosticHttp {
+  DiagnosticHttp.request() : _expected = null;
+  DiagnosticHttp.response(String id) : _expected = id;
+
+  static const maxHeaders = 1024;
+  static const maxBody = 256;
+  static const _ping = '{"type":"ping"}';
+  static const _pong = '{"type":"pong"}';
+  static final _uuid = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+  );
+  static final _route = RegExp(r'^POST /v([1-9][0-9]{0,2})/ping HTTP/1\.1$');
+
+  final String? _expected;
+  final _bytes = <int>[];
+  String? _id;
+  int? _bodyStart;
+  int _length = 0;
+  bool _unsupported = false;
+
+  static Uint8List _encode(
+    String first,
+    String? id,
+    String body, {
+    bool client = false,
+  }) => ascii.encode(
+    [
+      first,
+      if (client) 'Host: ${DiagnosticCertificate.host}',
+      'Content-Type: application/json',
+      if (id != null) 'Seekspan-Request-Id: $id',
+      'Content-Length: ${body.length}',
+      'Connection: close',
+      '',
+      body,
+    ].join('\r\n'),
+  );
+
+  static Uint8List ping(String id) =>
+      _encode('POST /v1/ping HTTP/1.1', id, _ping, client: true);
+  Uint8List pong() => _encode('HTTP/1.1 200 OK', _id, _pong);
+
+  Uint8List error(ProtocolFailure e) {
+    final (status, code) = switch (e) {
+      ProtocolFailure.invalid => ('400 Bad Request', 'invalid_request'),
+      ProtocolFailure.limit => ('413 Content Too Large', 'limit_exceeded'),
+      ProtocolFailure.version => ('404 Not Found', 'unsupported_version'),
+    };
+    return _encode(
+      'HTTP/1.1 $status',
+      _id,
+      jsonEncode({
+        'error': {'code': code, 'retryable': false},
+      }),
+    );
+  }
+
+  bool add(Uint8List chunk) {
+    if (_bytes.length + chunk.length > maxHeaders + maxBody) {
+      throw ProtocolFailure.limit;
+    }
+    final start = max(3, _bytes.length);
+    _bytes.addAll(chunk);
+    if (_bodyStart == null) {
+      for (var i = start; i < _bytes.length; i++) {
+        if (_bytes[i] == 10 &&
+            _bytes[i - 1] == 13 &&
+            _bytes[i - 2] == 10 &&
+            _bytes[i - 3] == 13) {
+          if (i + 1 > maxHeaders) throw ProtocolFailure.limit;
+          _headers(_bytes.sublist(0, i - 3));
+          _bodyStart = i + 1;
+          break;
+        }
+      }
+    }
+    final offset = _bodyStart;
+    if (offset == null) {
+      if (_bytes.length >= maxHeaders) throw ProtocolFailure.limit;
+      return false;
+    }
+    if (_bytes.length < offset + _length) return false;
+    if (_bytes.length != offset + _length) throw ProtocolFailure.invalid;
+    if (_unsupported) throw ProtocolFailure.version;
+    // Exact JSON grammar rejects duplicate keys, type confusion and extras.
+    if (String.fromCharCodes(_bytes, offset) !=
+        (_expected == null ? _ping : _pong)) {
+      throw ProtocolFailure.invalid;
+    }
+    return true;
+  }
+
+  void _headers(List<int> bytes) {
+    final lines = String.fromCharCodes(bytes).split('\r\n');
+    final first = lines.removeAt(0);
+    if (_expected == null) {
+      final route = _route.firstMatch(first);
+      if (route == null ||
+          lines.isEmpty ||
+          lines.removeAt(0) != 'Host: ${DiagnosticCertificate.host}') {
+        throw ProtocolFailure.invalid;
+      }
+      _unsupported = route[1] != '1';
+    } else if (first != 'HTTP/1.1 200 OK') {
+      throw ProtocolFailure.invalid;
+    }
+    const prefix = 'Seekspan-Request-Id: ';
+    const length = 'Content-Length: ';
+    if (lines.length != 4 ||
+        lines[0] != 'Content-Type: application/json' ||
+        !lines[1].startsWith(prefix) ||
+        !lines[2].startsWith(length) ||
+        lines[3] != 'Connection: close') {
+      throw ProtocolFailure.invalid;
+    }
+    final id = lines[1].substring(prefix.length);
+    if (!_uuid.hasMatch(id) || (_expected != null && _expected != id)) {
+      throw ProtocolFailure.invalid;
+    }
+    _id = id;
+    final count = lines[2].substring(length.length);
+    if (!RegExp(r'^[1-9][0-9]*$').hasMatch(count)) {
+      throw ProtocolFailure.invalid;
+    }
+    if (count.length > 3 || int.parse(count) > maxBody) {
+      throw ProtocolFailure.limit;
+    }
+    _length = int.parse(count);
+  }
+}

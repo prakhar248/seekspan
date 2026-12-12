@@ -1,6 +1,14 @@
 # Threat model
 
-**Status — design for review.** The application has a transactional metadata index and Windows and Android scanners. Peer and transfer controls describe work required for v0.1.0. The message formats and identity rules are in the [peer protocol](PROTOCOL.md).
+**Status — design for review.** The application has a transactional metadata index and Windows and Android scanners. The diagnostic controls below are implemented. Pairing, data access and transfer controls describe work required for v0.1.0. The message formats and identity rules are in the [peer protocol](PROTOCOL.md).
+
+## Diagnostic boundary
+
+A LAN observer can see Seekspan presence, a temporary instance and host label, version, IP addresses, service ports, traffic timing and the diagnostic TLS server name. Address and timing correlations can outlive the label. Another host can spoof, replay or withdraw discovery records and exhaust observation slots. A forged address or manual entry never supplies a certificate pin. The lab does not contact arbitrary advertisements. It accepts provisioning only from a local operator through private storage and authorized USB access.
+
+The current user's Windows account, Android sandbox, Keystore, the build host and the USB debugging relationship must be trustworthy. A process with equivalent privileges can impersonate a test operator or extract in-memory credentials. The signing key is exportable. Key protection does not encrypt SQLite. Do not log private key bytes, PEM, control messages, stable IDs or user metadata. The public fingerprint is deliberately visible on request. See [ADR 0007](adr/0007-peer-identity-and-diagnostics.md) for loss, roaming, backup and side-channel limitations.
+
+Only a TLS connection from the configured address with the exact provisioned leaf can reach the one-shot diagnostic decoder. Pre-authentication failures receive no application data. A malicious authenticated fixture can consume bounded connection slots or time out. Failure of one request leaves the other services independent. Local rate limits mitigate resource use but cannot guarantee availability on a hostile network. A successful pong establishes control of a provisioned key for that session only. Every future root and file operation needs independent live authorization.
 
 ## Assets and boundaries
 
