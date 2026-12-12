@@ -2,6 +2,7 @@
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:seekspan/features/search/data/local_search_repository.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:seekspan/core/database/database_service.dart';
 import 'package:seekspan/core/database/database_exception.dart';
@@ -108,20 +109,41 @@ Future<void> main() async {
     await reads;
     final first = await refresh.result;
     _require(
-      first.counts == (inserted: 2, updated: 0, removed: 0, unchanged: 0),
+      first.counts == (inserted: 3, updated: 0, removed: 0, unchanged: 0),
     );
     Future<List<Map<String, Object?>>> snapshot(DatabaseService d) => d.select(
       'SELECT id,locator,name,size_bytes,indexed_at FROM files ORDER BY name',
     );
     final before = await snapshot(db);
+    Future<List<String>> searchNames() async => (await LocalSearchRepository(
+      db,
+    ).search('.TXT', rootId: root.id)).results.map((r) => r.name).toList();
+    _require(
+      (await searchNames()).join(',') == 'keep.txt,remove.txt,z-old.txt',
+    );
     _require(
       before[0]['name'] == 'keep.txt' && before[1]['name'] == 'remove.txt',
     );
     await engine.dispose();
     await db.close();
     db = current = await DatabaseService.open(databasePath: path);
-    _require((await IndexedFileRepository(db).count()) == 2);
+    _require((await IndexedFileRepository(db).count()) == 3);
     final reopened = await snapshot(db);
+    _require(
+      (await searchNames()).join(',') == 'keep.txt,remove.txt,z-old.txt',
+    );
+    final plan = await db.select(
+      'EXPLAIN QUERY PLAN SELECT id FROM files WHERE folded >= ? AND folded < ? ORDER BY folded,id LIMIT 51',
+      ['keep', 'keep0'],
+    );
+    _require(
+      plan.any(
+        (row) => row['detail'].toString().contains('files_by_search_name'),
+      ),
+    );
+    report(
+      'Filename B-tree selected on SQLite ${db.capabilities.sqliteVersion}',
+    );
     _require(
       reopened[0]['id'] == before[0]['id'] &&
           reopened[1]['id'] == before[1]['id'],
@@ -137,9 +159,12 @@ Future<void> main() async {
     await ready.delete();
     final mixed = await engine.refresh(root.id).result;
     _require(
-      mixed.counts == (inserted: 1, updated: 1, removed: 1, unchanged: 0),
+      mixed.counts == (inserted: 2, updated: 1, removed: 2, unchanged: 0),
     );
     final after = await snapshot(db);
+    _require(
+      (await searchNames()).join(',') == 'added.txt,keep.txt,z-renamed.txt',
+    );
     _require(after[1]['id'] == before[0]['id'] && after[1]['size_bytes'] == 3);
     // Release this fixture's own claim between scans, even if another owner retains OS read.
     final release = await const AndroidStorageAccess().release(
@@ -154,7 +179,11 @@ Future<void> main() async {
     final denied = await engine.refresh(root.id).result;
     _require(denied.outcome == IndexOutcome.unauthorized);
     _require((await snapshot(db)).toString() == after.toString());
+    _require(
+      (await searchNames()).join(',') == 'added.txt,keep.txt,z-renamed.txt',
+    );
     await engine.remove(root.id);
+    _require((await searchNames()).isEmpty);
     await engine.dispose();
     report(
       'PASS queue admission, deferred claim cleanup, mixed refresh, stable ID, permission loss and preserved index',

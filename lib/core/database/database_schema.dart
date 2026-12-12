@@ -62,3 +62,9 @@ BEGIN
   SELECT RAISE(ABORT,'active refresh');
 END;
 ''';
+
+// SQLite maintains this covering B-tree for every published file mutation.
+const createFilenameSearch = '''
+ALTER TABLE files ADD COLUMN folded TEXT GENERATED ALWAYS AS (lower(name)) VIRTUAL;
+CREATE INDEX files_by_search_name ON files(folded, id, root_id, extension);
+''';

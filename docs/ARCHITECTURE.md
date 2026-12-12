@@ -1,6 +1,6 @@
 # Seekspan architecture
 
-**Status** — The Flutter shell, transactional SQLite indexing engine and Windows and Android scanners are implemented. The system diagrams describe the planned v0.1.0 application.
+**Status** — The Flutter shell, transactional SQLite indexing engine, local filename search and Windows and Android scanners are implemented. The system diagrams describe the planned v0.1.0 application.
 
 ## One index per device
 
@@ -164,7 +164,7 @@ sequenceDiagram
     A-->>User: Show available results and peer C timeout
 ```
 
-Use the same filename and extension semantics for local and remote search. Parameterize database queries and treat the filename text as literal input. The baseline uses SQLite tables. FTS5 is a candidate for filename indexing where the deployed engine supports it and tests confirm equivalent matches. Apply each peer's scope before limiting results. [SQLite decision](adr/0002-use-sqlite.md)
+Use the same filename and extension semantics for local and remote search. Parameterize database queries and treat the filename text as literal input. The local repository uses a schema-v3 B-tree on the folded filename, stable file ID and filter fields. A range seek covers exact and prefix matches, and a literal index scan supplies general substrings. The worker returns bounded pages of published metadata. See the [query contract, continuation rules and FTS5 evaluation](adr/0006-local-filename-search.md). Apply each peer's scope before limiting results. [SQLite decision](adr/0002-use-sqlite.md)
 
 Query authorized online peers concurrently within a bounded fan-out and deadline. Associate each response with the current query and authenticated device, then merge on `(deviceId, fileId)`. Identical filenames on different devices remain distinct. Ignore late responses after cancellation or a new query. Remote results are transient. An unreachable peer's status stays visible alongside matches from devices that answered.
 

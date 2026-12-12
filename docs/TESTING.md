@@ -118,13 +118,13 @@ flutter test tool/index_interruption_test.dart -r expanded $fixture --dart-defin
 
 ### Android coordinator smoke
 
-Build `tool/android_index_smoke.dart` as a **separate disposable package** using the isolated Gradle setup above or a temporary project copy. Keep the repository's package ID unchanged. Supply a numeric suffix and create a fresh `Documents/SeekspanIndexFixture<suffix>` on the device with two empty files, `nested/keep.txt` and `remove.txt`. Build for android-arm64 with the following define, substituting the same suffix.
+Build `tool/android_index_smoke.dart` as a **separate disposable package** using the isolated Gradle setup above or a temporary project copy. Keep the repository's package ID unchanged. Supply a numeric suffix and create a fresh `Documents/SeekspanIndexFixture<suffix>` on the device with three empty files, `nested/keep.txt`, `remove.txt` and `z-old.txt`. Build for android-arm64 with the following define, substituting the same suffix.
 
 ```text
 --dart-define=INDEX_FIXTURE_TREE=content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FSeekspanIndexFixture<suffix>
 ```
 
-Open the smoke app and confirm that exact tree twice in the system picker. The duplicate attempt parks a native session on the same tree so compensation reports busy. The harness closes the session, retries the claim release, and checks that the first owner still has read access. It fills the 64 worker slots with reads, confirms overflow and submits the first refresh before yielding. Wait for “Initial and reopen passed.” Change `nested/keep.txt` to three bytes, remove `remove.txt` and create `added.txt`. Signal the debug harness with `adb shell run-as <fixture-package> touch cache/seekspan-index-fixture-ready`. It checks insertion, update, deletion and the retained ID, releases its own SAF claim, retries, and compares the entire queried published set. The database lives in a temporary private cache directory. Remove the disposable package and synthetic files after the run.
+Open the smoke app and confirm that exact tree twice in the system picker. The duplicate attempt parks a native session on the same tree so compensation reports busy. The harness closes the session, retries the claim release, and checks that the first owner still has read access. It fills the 64 worker slots with reads, confirms overflow and submits the first refresh before yielding. Wait for “Initial and reopen passed.” Change `nested/keep.txt` to three bytes, remove `remove.txt`, rename `z-old.txt` to `z-renamed.txt`, and create `added.txt`. Signal the debug harness with `adb shell run-as <fixture-package> touch cache/seekspan-index-fixture-ready`. It checks insertion, update, deletion and the retained ID, releases its own SAF claim, retries, and compares the entire queried published set. The database lives in a temporary private cache directory. Remove the disposable package and synthetic files after the run.
 
 **Observed on the OnePlus Nord 4, Android 16 ARM64.** The actual picker, initial index, close/reopen, mixed refresh, stable ID and owner release checks passed. This was controlled permission loss between scans. The Kotlin suite exercised revocation during an injected provider query, shared ownership and active leases. All eight instrumentation tests passed. The first multi-ABI debug build encountered a TLS failure fetching an unused 32-bit SQLite asset. Targeting the phone's ABI used the cached upstream ARM64 asset. The December 12 regression repeated the smoke on the final implementation. The retry retained the original owner, queue admission succeeded, and the final owner's release removed the disposable package's persisted read. The isolated APK and synthetic tree were removed after validation.
 
@@ -175,3 +175,80 @@ Reopen verified the published count and the updated file size. No on-disk SHM fi
 ### Milestone validation
 
 The initial milestone passed dependency resolution and the Windows host Flutter suite (92 passed, two skipped). After the final regression changes, formatting of lib, test and tool passed, Flutter analysis reported no issues and the full Windows host suite passed 94 tests with two skips. One test covers unsupported hosts and one synthetic symlink required a Windows privilege unavailable to this run. The separate Windows benchmark passed all three size cases. The abrupt-exit verifier passed in a fresh process. Windows x64 and Android ARM64 production release builds succeeded. The physical SAF smoke and eight Android instrumentation tests are described above. The pinned Ubuntu workflow and platform guards were inspected. Hosted Ubuntu CI was not run.
+
+## Local filename search
+
+Run `flutter test tool/benchmark_search_test.dart -r expanded` from the checkout. The Windows x64 Flutter test host used SQLite 3.54.1, exclusive worker ownership, WAL and synchronous FULL. All three sizes used fresh temporary on-disk databases. The synthetic corpus uses numbered report names with alternating CSV/TXT extensions and a Unicode prefix every seventeenth row. It has one root. The host suite separately exercises multiple roots, special characters and private fixture locators. This corpus measures one workload and one machine.
+
+Each query had one warm-up and 32 measured sequential first-page requests per applicable backend. The table gives median / nearest-rank p95 / maximum in milliseconds and the returned page length. Timers include the isolate round trip and collecting IDs, and exclude result checking. The B-tree column uses the public search API and builds result DTOs. The full-scan and temporary trigram controls use the worker and return comparable row fields. Every measured result was checked against the same ordered IDs. The full scan filters with literal `instr` and sorts by tier, folded name and ID. The trigram prototype also checks the literal predicate. Its MATCH phrase uses the case-sensitive tokenizer on already folded names. Its postings cannot serve one- and two-scalar queries. Each database opened and published before query timing.
+
+| Files | Query | Page | B-tree ms | Full scan ms | Trigram ms |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1,000 | exact | 1 | 1.11 / 1.65 / 2.12 | 0.57 / 1.04 / 1.55 | 0.70 / 1.21 / 1.54 |
+| 1,000 | prefix | 50 | 1.78 / 3.40 / 4.67 | 1.58 / 2.81 / 2.99 | 1.27 / 2.09 / 2.29 |
+| 1,000 | common | 50 | 1.20 / 1.84 / 1.91 | 1.65 / 2.22 / 3.39 | 2.17 / 3.94 / 6.33 |
+| 1,000 | rare | 1 | 0.84 / 1.28 / 1.38 | 0.69 / 1.01 / 1.06 | 0.46 / 0.58 / 0.67 |
+| 1,000 | one | 50 | 1.23 / 2.68 / 2.80 | 1.73 / 3.10 / 3.24 | — |
+| 1,000 | two | 50 | 1.26 / 2.25 / 2.42 | 1.29 / 2.11 / 3.31 | — |
+| 1,000 | ext | 50 | 1.00 / 1.77 / 5.25 | 1.03 / 1.63 / 1.67 | 1.71 / 2.29 / 2.47 |
+| 1,000 | miss | 0 | 0.68 / 1.75 / 1.83 | 0.49 / 0.99 / 1.19 | 0.30 / 0.50 / 0.59 |
+| 1,000 | unicode | 50 | 1.16 / 1.95 / 2.74 | 0.74 / 1.27 / 1.59 | 0.65 / 0.91 / 1.97 |
+| 10,000 | exact | 1 | 1.72 / 3.01 / 4.13 | 2.79 / 3.83 / 4.33 | 1.12 / 1.64 / 1.67 |
+| 10,000 | prefix | 50 | 1.34 / 1.98 / 2.08 | 3.24 / 4.84 / 4.85 | 1.30 / 2.38 / 2.49 |
+| 10,000 | common | 50 | 1.34 / 2.06 / 2.46 | 9.09 / 11.68 / 12.07 | 8.28 / 17.18 / 18.27 |
+| 10,000 | rare | 1 | 1.86 / 2.89 / 3.50 | 3.32 / 4.59 / 4.93 | 0.52 / 1.28 / 1.32 |
+| 10,000 | one | 50 | 1.03 / 1.50 / 1.52 | 9.61 / 13.11 / 13.61 | — |
+| 10,000 | two | 50 | 1.07 / 1.32 / 1.75 | 10.26 / 13.48 / 13.53 | — |
+| 10,000 | ext | 50 | 1.30 / 1.97 / 3.27 | 7.60 / 8.80 / 8.88 | 10.46 / 12.70 / 12.92 |
+| 10,000 | miss | 0 | 1.97 / 2.88 / 3.99 | 2.89 / 3.66 / 3.82 | 0.33 / 0.91 / 1.71 |
+| 10,000 | unicode | 50 | 1.29 / 1.94 / 2.41 | 3.68 / 5.10 / 5.37 | 1.55 / 1.76 / 1.86 |
+| 100,000 | exact | 1 | 11.56 / 12.54 / 12.81 | 19.21 / 26.37 / 27.97 | 1.48 / 2.55 / 2.77 |
+| 100,000 | prefix | 50 | 0.94 / 1.22 / 1.34 | 22.99 / 29.63 / 32.45 | 1.06 / 1.57 / 2.10 |
+| 100,000 | common | 50 | 0.60 / 1.21 / 1.54 | 67.70 / 88.17 / 103.00 | 77.15 / 93.43 / 93.53 |
+| 100,000 | rare | 1 | 12.17 / 13.17 / 13.18 | 19.22 / 20.31 / 23.28 | 0.21 / 0.44 / 0.47 |
+| 100,000 | one | 50 | 0.51 / 0.79 / 1.38 | 49.79 / 53.66 / 58.27 | — |
+| 100,000 | two | 50 | 0.39 / 0.56 / 0.66 | 50.58 / 55.64 / 56.82 | — |
+| 100,000 | ext | 50 | 0.49 / 1.18 / 1.24 | 38.70 / 43.57 / 45.79 | 56.03 / 60.00 / 62.14 |
+| 100,000 | miss | 0 | 11.38 / 12.32 / 12.96 | 17.67 / 18.93 / 18.95 | 0.12 / 0.33 / 0.38 |
+| 100,000 | unicode | 50 | 0.48 / 0.82 / 0.90 | 21.17 / 22.76 / 23.48 | 11.59 / 13.71 / 14.91 |
+
+At 100,000 files the slowest observed production scenario by p95 was the rare substring at 13.17 ms. The selective prefix filled the page from the range seek. A rare substring or miss can inspect every index key. EXPLAIN showed a range search on `files_by_search_name` for prefixes and an ordered index scan for the substring branch at all three sizes. The result count is bounded and elapsed work can still grow with catalog size. The 100 ms target applies to these warm local queries. A busy worker has a different latency profile.
+
+### Publication, storage and startup
+
+Each size also ran against a separate v3 control database with the filename B-tree dropped. Both fixtures staged identical observations in batches of 500, used real publication reconciliation and performed a second full refresh changing one size. “Through search” includes synthetic staging, publication, and the immediately queued search reply. “Queued search” starts just before submitting publication and includes its wait. These figures exclude filesystem scanning. There is one observation per condition, in fixed order with the control first. Cache state, random opaque IDs and background load vary. Differences estimate costs and do not establish a speedup.
+
+| Files | Index | Run | Publication ms | Queued search ms | Through search ms | DB bytes | WAL bytes | SHM bytes |
+| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | Control | initial | 17.58 | 22.04 | 52.07 | 57,344 | 387,312 | 0 |
+| 1,000 | Control | refresh | 5.79 | 7.04 | 19.14 | 57,344 | 552,112 | 0 |
+| 1,000 | B-tree | initial | 8.12 | 9.29 | 17.67 | 57,344 | 461,472 | 0 |
+| 1,000 | B-tree | refresh | 4.03 | 4.93 | 13.47 | 57,344 | 626,272 | 0 |
+| 10,000 | Control | initial | 69.22 | 73.63 | 151.80 | 57,344 | 3,419,632 | 0 |
+| 10,000 | Control | refresh | 47.95 | 54.88 | 145.52 | 2,428,928 | 4,161,232 | 0 |
+| 10,000 | B-tree | initial | 105.87 | 108.32 | 187.19 | 3,158,016 | 4,144,752 | 0 |
+| 10,000 | B-tree | refresh | 39.37 | 42.87 | 125.78 | 3,158,016 | 4,144,752 | 0 |
+| 100,000 | Control | initial | 2,160.27 | 2,206.87 | 2,833.88 | 24,363,008 | 27,047,832 | 0 |
+| 100,000 | Control | refresh | 382.21 | 441.74 | 899.87 | 24,363,008 | 27,047,832 | 0 |
+| 100,000 | B-tree | initial | 2,255.00 | 2,269.69 | 2,699.84 | 31,653,888 | 34,381,432 | 0 |
+| 100,000 | B-tree | refresh | 288.62 | 301.05 | 724.92 | 31,653,888 | 34,381,432 | 0 |
+
+Clean-close DB sizes below include reusable pages. Sidecars contributed zero bytes after close in both conditions. The harness records an absent file as zero. The size difference estimates filename-index overhead across the whole database. Fresh-open timing includes worker start, schema creation and runtime configuration. Reopen plus the first exact query is one application-level cold observation per size. The OS filesystem cache was uncontrolled. The final column times construction of the temporary trigram postings only.
+
+| Files | Control DB bytes | B-tree DB bytes | Difference bytes | Fresh open ms | Reopen + query ms | Trigram build ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 294,912 | 376,832 | 81,920 | 9.05 | 7.19 | 3.70 |
+| 10,000 | 2,428,928 | 3,158,016 | 729,088 | 14.27 | 7.64 | 25.15 |
+| 100,000 | 24,363,008 | 31,653,888 | 7,290,880 | 10.16 | 15.97 | 145.14 |
+
+On the 100,000-file fixture the B-tree added about 6.95 MiB after close. Initial publication took 2.255 s with the index and 2.160 s in the control. A search queued behind the indexed publication took 2.270 s. The mixed refresh occupied the worker for 289 ms. Earlier native scanner timings used a different corpus and include enumeration.
+
+### Runtime evidence
+
+The Windows fixture in `test/windows_search_test.dart` uses a real synthetic NTFS directory, native scanner, coordinator, worker and on-disk SQLite. It queries initial names, closes and reopens the index, then verifies add, rename, modification, removal and the unchanged locator's stable ID.
+
+On the physical OnePlus Nord 4 the disposable ARM64 debug fixture used the system SAF picker and SQLite 3.54.1. Search passed after publication and reopen, the prefix query plan selected the filename B-tree, and the mixed refresh exposed the expected names and changed size. The harness retained local search observations after releasing its own grant and removed them after unregistering the root. All eight native instrumentation tests passed in a separate run. The fixture app, test app and generated shared-storage folder were removed. Production release builds exercise packaging separately.
+
+The search and migration suite uses real temporary SQLite files on all Flutter test hosts. Tests compare literal scalar sequences with the ordered B-tree present and absent, check worker admission and failure, and inject a publication abort after reconciliation. The platform-specific Windows runtime fixture has a host guard. The pinned Ubuntu 24.04 workflow uses the same host-independent commands and bundled SQLite dependency. Hosted CI was not executed for this uncommitted change.
+
+The final Windows host suite passed 101 tests with two skips. The standalone native NTFS search rerun passed, as did all three benchmark sizes. Flutter 3.50.2 stable and Dart 3.14.2 completed package resolution, formatting and analysis. Windows x64 and Android ARM64 production release builds succeeded.

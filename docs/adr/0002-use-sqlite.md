@@ -1,6 +1,6 @@
 # ADR 0002 — Keep a local SQLite metadata index
 
-**Status** — Accepted for the version 1 persistence layer. [ADR 0005](0005-transactional-index-publication.md) extends the design with schema v2, exclusive worker ownership and refresh publication. Filename search remains planned.
+**Status** — Accepted for the version 1 persistence layer. [ADR 0005](0005-transactional-index-publication.md) extends the design with schema v2, exclusive worker ownership and refresh publication. [ADR 0006](0006-local-filename-search.md) adds the v3 filename index.
 
 ## Context
 

@@ -4,6 +4,8 @@
 
 ### Added
 
+- Local filename search over published metadata with literal matching, extension and root filters, deterministic relevance and bounded pages. Schema v3 builds its filename index for existing catalogs. Added query benchmarks and native Windows and SAF search checks.
+
 - Transactional indexing for manually authorized Windows and Android roots. Schema v2 stages metadata per run, preserves matching file IDs, reconciles deletions on complete refresh, and recovers abandoned attempts. Added crash, reconciliation and device harnesses and an end-to-end Windows benchmark.
 
 - Standalone Android SAF tree authorization and metadata scanning with persisted read-grant ownership, bounded pulls, cancellation and partial-coverage reporting. Added a synthetic device harness, Kotlin instrumentation tests and Dart channel tests.
