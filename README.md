@@ -10,7 +10,9 @@ Seekspan searches filenames on **this device**. Choose folders, refresh them man
 2. Indexing starts immediately. Watch files found and staged. Navigate to other screens freely. **Cancel indexing** is available until finalization. A complete refresh replaces that folder's published metadata atomically.
 3. Open **Search** or press **F3** in the app. Type part of a filename. Characters such as `%` and `_` are literal. ASCII letter case is ignored. Use **All folders** to choose a folder and **Extension** for a suffix such as `txt` or **No extension**. Filters require a nonblank name query. **Load more** requests another 50 results.
 4. Use **Refresh** after changing files. Cancelled, failed or interrupted scans retain the last successful metadata. A result does not verify current access or existence. If publication is unconfirmed, reopen Seekspan to check the recovered state. If access is lost, restore the folder or grant before retrying.
-5. To forget a folder, choose its trash icon and **Remove folder**. This deletes its indexed metadata and releases the registration's Android claim. Files stay on disk. To start over with a new grant, remove and add the folder again.
+5. To forget a folder, choose its trash icon and **Remove folder**. This deletes its indexed metadata before cleaning up the registration’s Android claim. Files stay on disk. Removing and adding a folder again requires a fresh index.
+
+On Android, reopening Seekspan checks for [interrupted folder changes](docs/ARCHITECTURE.md#android-permission-recovery). If Index shows pending cleanup or an unconfirmed change, use **Retry check** or reopen the app. Search remains available while folder changes are paused. A lost permission leaves the last published names searchable. To restore a missing read grant, use **Add folder** and explicitly allow the same folder again, then refresh the original registration. A duplicate selection can report that the folder is already registered. Recovery never opens the picker on its own.
 
 ## How the MVP is meant to work
 

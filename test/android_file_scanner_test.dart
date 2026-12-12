@@ -82,17 +82,32 @@ void main() {
     final owners = <String>{'other'};
     var scannerStarts = 0;
     var busyRelease = false;
+    String? pending;
     mock((call) async {
       final owner = (call.arguments as Map)['owner'] as String?;
       switch (call.method) {
         case 'pick':
+          pending = owner;
           owners.add(owner!);
           return tree;
         case 'hasRead':
           return owners.contains(owner);
-        case 'release':
+        case 'prepareRemoval':
+          pending = owner;
+          return true;
+        case 'pending':
+          return pending == null
+              ? null
+              : {
+                  'tree': tree,
+                  'owner': pending,
+                  'token': '0' * 64,
+                  'kind': 'add',
+                };
+        case 'settle':
           if (busyRelease) throw PlatformException(code: 'busy');
-          owners.remove(owner);
+          if (call.arguments['decision'] != 'keep') owners.remove(pending);
+          pending = null;
           return 'retained';
         case 'start':
           scannerStarts++;

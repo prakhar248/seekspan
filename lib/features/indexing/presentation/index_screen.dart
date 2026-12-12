@@ -71,8 +71,10 @@ class IndexScreen extends StatelessWidget {
                       ),
                     ),
                   if (controller.needsRelease) ...[
-                    const Text(
-                      'Registration failed. Android still needs to release the new permission claim.',
+                    Text(
+                      controller.unresolved
+                          ? 'Folder registration or removal is unconfirmed. Retry the check or reopen Seekspan.'
+                          : 'Android permission cleanup pending. Retry to check registered folders and finish cleanup.',
                     ),
                     Align(
                       alignment: Alignment.centerLeft,
@@ -80,7 +82,7 @@ class IndexScreen extends StatelessWidget {
                         onPressed: controller.busy
                             ? null
                             : controller.retryRelease,
-                        child: const Text('Retry release'),
+                        child: const Text('Retry check'),
                       ),
                     ),
                   ],
@@ -90,7 +92,9 @@ class IndexScreen extends StatelessWidget {
                     const LinearProgressIndicator(
                       semanticsLabel: 'Updating folders',
                     ),
-                  if (folders.isEmpty && !controller.busy)
+                  if (folders.isEmpty &&
+                      !controller.busy &&
+                      !controller.needsRelease)
                     const EmptyState(
                       icon: Icons.folder_open_outlined,
                       title: 'No indexed folders',

@@ -30,6 +30,31 @@ Run `flutter test test/file_scanner_test.dart test/windows_file_scanner_test.dar
 
 The Windows-only suite is skipped on other hosts. The shared suite there checks that the adapter reports unsupported platform without loading Windows DLLs. The Windows symlink fixture reports a skip if the OS denies creation. The application-factory regression replaces the storage provider with synthetic paths, opens the actual default SQLite database there and checks that the scanner excludes it and the synthetic app cache without optional paths. Native scanner tests run the adapter on Windows, whereas Flutter Windows and Android build commands check application compilation and packaging.
 
+## Android permission recovery
+
+Run `flutter test test/saf_reconciliation_test.dart test/app_services_test.dart test/android_file_scanner_test.dart` on a Flutter test host. The tests use real temporary SQLite files and a controlled channel. They seed interrupted operations on either side of commit, suppress successful insert and delete replies, refuse a later read, abort a delete, simulate a missing read, and exercise restart, contention, scoped search invalidation and shutdown. These tests simulate interruption. They do not kill an Android process.
+
+Run both `SafStorageTest` and `SafRecoveryTest` using AndroidJUnitRunner in the disposable package described below. Recovery tests use actual private preferences, synthetic URIs and injected grant calls. They cover lease contention across managers, pre-existing reads, shared ownership, duplicate claims, malformed records, lost markers, stale tokens, failed commits, release failure and an exception immediately after OS release. Recreating a manager in these tests shares the Android process cache.
+
+### Local recovery validation, December 12, 2026
+
+On `fix/local-permission-lifecycle` at base `76fa15d`, Flutter 3.50.2 stable and Dart 3.14.2 passed package resolution, formatting, analysis and the Windows host suite. The final run passed 149 tests with two skips, the non-Windows adapter check and an NTFS symlink fixture without creation privilege. This includes native NTFS publication, search, restart and mixed refresh. No production Windows UI acceptance run was repeated. The earlier Ctrl+F limitation remains open.
+
+Windows x64 release and `flutter build apk --release --target-platform android-arm64` succeeded. The latter packaged the Flutter app and SQLite for ARM64 but included JNI support libraries for other ABIs. For an ARM64-only APK with the original version code, the Android wrapper also succeeded with `-Ptarget=lib/main.dart -Ptarget-platform=android-arm64 -Psplit-per-abi=true -Pforce-version-code-ignoring-abi=true :app:assembleRelease`. The host’s JAVA_HOME pointed to a missing JDK. The wrapper used Android Studio’s bundled JBR for this process. Package inspection verified `com.seekspan.seekspan`, version 1.0.0 code 1, arm64-v8a only, and both ledger exclusions in the three backup rule sets. Signature verification passed with the existing development signing setup.
+
+The Ubuntu 24.04 workflow pins the same Flutter version and runs dependency resolution, format, analysis and Flutter tests. The new channel and SQLite tests are platform independent. Windows fixtures keep their guards. Hosted CI was inspected only. It does not run device tests or release builds.
+
+### OnePlus Nord 4 recovery run, December 12, 2026
+
+A temporary alternate Dart entry point and external Gradle init script produced separate ARM64 debug and instrumentation packages. All 17 Android instrumentation tests passed on the CPH2661, Android 16. The host ran the following additional checks against two synthetic files, one nested, under one dedicated primary-storage tree. The production package stayed installed and was never used for testing.
+
+1. Use the real picker with a fresh index owner and database scope. Verify a pending intent and an actual persisted read. Before inserting the root, issue `adb shell am force-stop` for the isolated package. Cold-start `AppServices` and verify zero roots, no pending cleanup and no persisted read.
+2. Register through the coordinator, publish both names, force-stop and cold-start. Check access, count and both search results. Pick the same tree under a second owner. Releasing that claim must retain the registered owner's read.
+3. Record the removal intent, delete the synthetic SQLite root and verify the read and pending operation still exist. Force-stop before native release. Cold-start and verify the same empty, cleaned state as in step 1.
+4. Register and publish again. Release the fixture owner through the adapter, verify actual OS read absence and an unauthorized refresh, then cold-start. Verify the unavailable state and both historical hits.
+
+All four checks passed on the final recovery build. The registration and removal interruptions were real process stops at deliberately held boundaries. The grant loss was a controlled release by the test app, without a settings-driven revocation. The two file SHA-256 hashes matched before and after. Both temporary packages, the fixture, entry point and Gradle override were removed. A live configuration change with the picker open, power loss, a real backup restore and a malicious provider were not exercised. An optional x86-64 emulator build could not fetch the SQLite asset due to a TLS handshake failure. The ARM64 device run used the cached verified asset.
+
 ## Android SAF validation
 
 Run `flutter test test/android_file_scanner_test.dart` on any Flutter test host. These tests use a controlled MethodChannel messenger for picker replies, errors, pause, cancellation races, overlap, malformed payloads and single terminal delivery. They exercise the Dart adapter without Android.

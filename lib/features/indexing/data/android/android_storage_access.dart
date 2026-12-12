@@ -16,6 +16,8 @@ enum SafAccessError {
   busy,
   detached,
   ioFailure,
+  cleanupPending,
+  invalidRegistry,
 }
 
 final class SafAccessException implements Exception {
@@ -36,6 +38,10 @@ bool isSafTree(String text) {
       uri.pathSegments.last.isNotEmpty;
 }
 
+typedef SafIntent = ({String token, String owner, String tree, String kind});
+
+enum SafDecision { keep, shared, release }
+
 /// Each independently registered root needs its own stable, non-secret owner key.
 final class AndroidStorageAccess {
   const AndroidStorageAccess({this.channel = androidSafChannel});
@@ -54,14 +60,67 @@ final class AndroidStorageAccess {
   }
 
   /// Invoke from an explicit user gesture. Null means picker cancellation.
-  Future<String?> pickTree({required String owner, String? initialTree}) async {
+  Future<String?> pickTree({
+    required String owner,
+    String? initialTree,
+    String? database,
+  }) async {
     final result = await _call('pick', {
       'owner': owner,
       'initialTree': ?initialTree,
+      'database': ?database,
     });
     if (result == null) return null;
     if (result is String && isSafTree(result)) return result;
     throw const SafAccessException(SafAccessError.invalidRoot);
+  }
+
+  Future<SafIntent?> pending(String database) async {
+    final result = await _call('pending', {'database': database});
+    if (result == null) return null;
+    if (result
+        case {
+          'token': final String token,
+          'tree': final String tree,
+          'owner': final String owner,
+          'kind': final String kind,
+        }
+        when isSafTree(tree) &&
+            RegExp(r'^index-[0-9a-f]{32}$').hasMatch(owner) &&
+            RegExp(r'^[0-9a-f]{64}$').hasMatch(token) &&
+            (kind == 'add' || kind == 'remove')) {
+      return (token: token, owner: owner, tree: tree, kind: kind);
+    }
+    throw const SafAccessException(SafAccessError.invalidRegistry);
+  }
+
+  Future<void> prepareRemoval(
+    String database,
+    String tree,
+    String owner,
+  ) async {
+    if (await _call('prepareRemoval', {
+          'database': database,
+          'tree': tree,
+          'owner': owner,
+        }) !=
+        true) {
+      throw const SafAccessException(SafAccessError.ioFailure);
+    }
+  }
+
+  Future<SafRelease> settle(
+    String database,
+    SafIntent intent,
+    SafDecision decision,
+  ) async {
+    final result = await _call('settle', {
+      'database': database,
+      'token': intent.token,
+      'decision': decision.name,
+    });
+    return SafRelease.values.asNameMap()[result] ??
+        (throw const SafAccessException(SafAccessError.ioFailure));
   }
 
   Future<String> folderName(String tree, {required String owner}) async {

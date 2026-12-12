@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Android now records pending SAF operations before acquiring access or removing a registration. Startup and **Retry check** verify SQLite ownership before cleanup. Committed removals clear search results even when release is delayed. Missing read grants leave published metadata searchable. Schema v3 is unchanged.
+
 ### Added
 
 - Production local Index and Search screens on Windows and Android. Added explicit native folder selection, automatic first indexing, progress and pre-publication cancellation, manual refresh, confirmed removal and restored folder state. Search uses debounced literal queries, folder and extension filters, lazy ranked results, keyset pagination and local history warnings.
