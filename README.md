@@ -2,7 +2,7 @@
 
 *Your files. All your devices. One search.*
 
-Seekspan is in **early development**. The Flutter application shell opens to a search preview and includes Devices, Index, Transfers and Settings. Navigation adapts to the available width. Settings can follow the system appearance or switch to Light or Dark for the current session. The local SQLite foundation persists root and file metadata, and standalone scanners enumerate authorized Windows NTFS directories and Android document trees. The indexing coordinator publishes complete scans to SQLite. Production folder selection, search, device pairing and transfers are planned for v0.1.0.
+Seekspan is in **early development**. The Flutter application shell opens to a search preview and includes Devices, Index, Transfers and Settings. Navigation adapts to the available width. Settings can follow the system appearance or switch to Light or Dark for the current session. The local SQLite foundation persists root and file metadata, and standalone scanners enumerate authorized Windows NTFS directories and Android document trees. The indexing coordinator publishes complete scans to SQLite. The local filename-search repository serves ranked pages from published metadata. Production folder selection, search controls, device pairing and transfers are planned for v0.1.0.
 
 ## How the MVP is meant to work
 
@@ -24,6 +24,8 @@ For Android, enable debugging on the test device and run `flutter run -d <device
 ## Local index foundation
 
 When a caller opens the database, Seekspan stores `seekspan.db` in the operating system's application-support directory. The Index and Search previews do not open it. The database stores metadata and opaque local locators. Android's app-private index is excluded from platform backup and device transfer. Seekspan uses standard SQLite without database-level encryption. See the [schema and worker design](docs/ARCHITECTURE.md#local-index-foundation) and [dependency decision](docs/adr/0002-use-sqlite.md).
+
+For literal matching, extension and root filters, cursor ordering and measured performance, see the [filename search decision](docs/adr/0006-local-filename-search.md).
 
 See the [transactional indexing design](docs/adr/0005-transactional-index-publication.md) and [end-to-end validation](docs/TESTING.md#transactional-indexing).
 
