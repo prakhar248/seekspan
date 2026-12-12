@@ -104,38 +104,55 @@ void main() {
     },
   );
 
-  Future<SecureSocket> connect({
+  Future<SecureSocket> secure(
+    Socket tcp, {
     bool certificate = true,
     String host = DiagnosticCertificate.host,
   }) async {
     final c = SecurityContext()
       ..setTrustedCertificatesBytes(pemBytes('CERTIFICATE', a.der));
     if (certificate) b.install(c);
-    final tcp = await Socket.connect(endpoint.address, endpoint.port);
     final tls = await SecureSocket.secure(tcp, context: c, host: host);
     addTearDown(tls.destroy);
     return tls;
   }
 
+  Future<SecureSocket> connect() async =>
+      secure(await Socket.connect(endpoint.address, endpoint.port));
+
+  Future<void> expectNoReplyWithoutCertificate(Uint8List payload) async {
+    final tcp = await Socket.connect(endpoint.address, endpoint.port);
+    final data = <int>[];
+    try {
+      final s = await secure(tcp, certificate: false);
+      s.add(payload);
+      // Rejection can fail both the read stream and the write sink. close()
+      // returns the sink's done future and leaves the read half open.
+      await Future.wait<void>([s.forEach(data.addAll), s.close()])
+          .timeout(const Duration(seconds: 2));
+    } on TlsException {
+      // TLS 1.3 can deliver the rejection alert after the client handshake.
+    } on SocketException {
+      // The server can also reset the connection during the write.
+    }
+    expect(data, isEmpty);
+    expect(server.completedRequests, 0);
+  }
+
   test(
     'missing client identity yields no bytes even after client-side handshake',
-    () async {
-      final data = <int>[];
-      try {
-        final s = await connect(certificate: false);
-        s.add(DiagnosticHttp.ping(requestId()));
-        await s.forEach(data.addAll).timeout(const Duration(seconds: 2));
-      } on IOException {
-        // A TLS 1.3 server alert can arrive after the client returns.
-      }
-      expect(data, isEmpty);
-      expect(server.completedRequests, 0);
-    },
+    () => expectNoReplyWithoutCertificate(DiagnosticHttp.ping(requestId())),
   );
 
+  test('missing client identity is rejected with a pending write', () async {
+    // Exceed a single TLS record so rejection can interrupt a buffered write.
+    await expectNoReplyWithoutCertificate(Uint8List(64 * 1024));
+  });
+
   test('the expected leaf cannot bypass a wrong DNS name', () async {
+    final tcp = await Socket.connect(endpoint.address, endpoint.port);
     await expectLater(
-      connect(host: 'different.invalid'),
+      secure(tcp, host: 'different.invalid'),
       throwsA(isA<HandshakeException>()),
     );
   });
