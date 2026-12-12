@@ -2,6 +2,7 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="saf_owners.xml" />
+        <exclude domain="sharedpref" path="saf_owners.xml.bak" />
         <exclude domain="file" path="seekspan.db" />
         <exclude domain="file" path="seekspan.db-wal" />
         <exclude domain="file" path="seekspan.db-shm" />
@@ -9,6 +10,7 @@
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="saf_owners.xml" />
+        <exclude domain="sharedpref" path="saf_owners.xml.bak" />
         <exclude domain="file" path="seekspan.db" />
         <exclude domain="file" path="seekspan.db-wal" />
         <exclude domain="file" path="seekspan.db-shm" />

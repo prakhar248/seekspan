@@ -189,22 +189,37 @@ void main() {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final owners = <String>[], released = <String>[];
+    String? pending;
     var failName = false;
     var busy = false;
     messenger.setMockMethodCallHandler(androidSafChannel, (call) async {
-      final owner = call.arguments['owner'] as String;
+      final owner = call.arguments['owner'] as String?;
       switch (call.method) {
         case 'pick':
-          owners.add(owner);
+          pending = owner;
+          owners.add(owner!);
           return 'content://com.android.externalstorage.documents/tree/opaque';
         case 'hasRead':
           return true;
         case 'folderName':
           if (failName) throw PlatformException(code: 'invalidRoot');
           return 'Device fixture';
-        case 'release':
+        case 'prepareRemoval':
+          pending = owner;
+          return true;
+        case 'pending':
+          return pending == null
+              ? null
+              : {
+                  'tree': 'content://com.android.externalstorage.documents/tree/opaque',
+                  'owner': pending,
+                  'token': '0' * 64,
+                  'kind': 'add',
+                };
+        case 'settle':
           if (busy) throw PlatformException(code: 'busy');
-          released.add(owner);
+          if (call.arguments['decision'] != 'keep') released.add(pending!);
+          pending = null;
           return 'released';
         default:
           throw StateError('unexpected method');

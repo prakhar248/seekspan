@@ -17,8 +17,13 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+
+// The picker is a UID-wide operation across Flutter engines in this process.
+private val pickerActive = AtomicBoolean()
+private data class Pick(val owner: String, val database: String?, val result: MethodChannel.Result)
 
 private fun boundedWorker() = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(4))
 
@@ -33,7 +38,7 @@ internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.M
     private lateinit var folderName: (Uri) -> String
     private lateinit var createSession: (String) -> SafScanSession
     private val pending = mutableSetOf<MethodChannel.Result>()
-    private var picking: Pair<String, MethodChannel.Result>? = null
+    private var picking: Pick? = null
     private var controlBusy = false
     private var pulling = false
     private var cancelling = false
@@ -65,13 +70,19 @@ internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.M
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         val registry = (binding.activity as? ActivityResultRegistryOwner)?.activityResultRegistry ?: return
         launcher = registry.register(pickerKey, ActivityResultContracts.StartActivityForResult()) { reply ->
-            val (owner, result) = picking ?: return@register
+            val (owner, database, result) = picking ?: return@register
             picking = null
             val data = reply.data
-            when {
-                reply.resultCode == Activity.RESULT_CANCELED -> complete(result, null)
-                reply.resultCode != Activity.RESULT_OK || data?.data == null -> error(result, "invalidRoot")
-                else -> control(result) { permissions.acquire(data.data.toString(), data.flags, owner) }
+            if (reply.resultCode != Activity.RESULT_OK || data?.data == null) {
+                pickerActive.set(false)
+                if (reply.resultCode == Activity.RESULT_CANCELED) complete(result, null)
+                else error(result, "invalidRoot")
+            } else control(result) {
+                try {
+                    permissions.acquire(data.data.toString(), data.flags, owner, database)
+                } finally {
+                    pickerActive.set(false)
+                }
             }
         }
     }
@@ -80,7 +91,10 @@ internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.M
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) = onAttachedToActivity(binding)
     override fun onDetachedFromActivity() {
         onDetachedFromActivityForConfigChanges()
-        picking?.let { error(it.second, "activityUnavailable") }
+        picking?.let {
+            pickerActive.set(false)
+            error(it.result, "activityUnavailable")
+        }
         picking = null
     }
 
@@ -121,7 +135,7 @@ internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.M
         pending.add(result)
         try {
             when (call.method) {
-                "pick", "hasRead", "release", "folderName" -> {
+                "pick", "hasRead", "release", "folderName", "pending", "prepareRemoval", "settle" -> {
                     if (controlBusy || picking != null) fail("busy")
                     when (call.method) {
                         "pick" -> {
@@ -132,7 +146,10 @@ internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.M
                                     uri.pathSegments.size != 2 || uri.pathSegments.first() != "tree") fail("invalidArgument")
                                 DocumentsContract.buildDocumentUri(AUTHORITY, DocumentsContract.getTreeDocumentId(uri))
                             }
-                            picking = owner(call) to result
+                            val database = if (call.hasArgument("database")) arg(call, "database", 4096) else null
+                            val request = Pick(owner(call), database, result)
+                            if (!pickerActive.compareAndSet(false, true)) fail("busy")
+                            picking = request
                             try {
                                 picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                                     flags = READ or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
@@ -142,8 +159,32 @@ internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.M
                                 })
                             } catch (_: RuntimeException) {
                                 picking = null
+                                pickerActive.set(false)
                                 fail("activityUnavailable")
                             }
+                        }
+                        "pending" -> {
+                            val database = arg(call, "database", 4096)
+                            control(result) {
+                                if (pickerActive.get()) fail("busy")
+                                permissions.pending(database)
+                            }
+                        }
+                        "prepareRemoval" -> {
+                            val database = arg(call, "database", 4096)
+                            val uri = arg(call, "tree", 16384)
+                            val claim = owner(call)
+                            control(result) {
+                                permissions.prepareRemoval(database, uri, claim)
+                                true
+                            }
+                        }
+                        "settle" -> {
+                            val database = arg(call, "database", 4096)
+                            val token = arg(call, "token", 64)
+                            val decision = arg(call, "decision", 16)
+                            val active = sessionTree
+                            control(result) { permissions.settle(database, token, decision, active) }
                         }
                         "folderName" -> {
                             val uri = arg(call, "tree", 16384)

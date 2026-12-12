@@ -24,13 +24,11 @@ String _token() {
   ).join();
 }
 
-/// Compensation can be retried once a competing native scan releases its lease.
+/// Retrying always reads the current operation and durable registration again.
 final class PendingGrantRelease implements Exception {
-  PendingGrantRelease._(this._storage, this._locator, this._owner);
-  final AndroidStorageAccess _storage;
-  final String _locator;
-  final String _owner;
-  Future<SafRelease> retry() => _storage.release(_locator, owner: _owner);
+  PendingGrantRelease._(this.retry, {this.unresolved = false});
+  final Future<SafRelease> Function() retry;
+  final bool unresolved;
 }
 
 final class IndexingCoordinator {
@@ -41,8 +39,9 @@ final class IndexingCoordinator {
     this._check, {
     this._storage,
     IndexRunRepository? runs,
+    IndexedRootRepository? roots,
   }) : _runs = runs ?? IndexRunRepository(database),
-       _roots = IndexedRootRepository(database);
+       _roots = roots ?? IndexedRootRepository(database);
 
   factory IndexingCoordinator.forFixture(
     DatabaseService database,
@@ -51,6 +50,7 @@ final class IndexingCoordinator {
     Future<bool> Function(String, String?) check, {
     AndroidStorageAccess? storage,
     IndexRunRepository? runs,
+    IndexedRootRepository? roots,
   }) => IndexingCoordinator._(
     database,
     platform,
@@ -58,6 +58,7 @@ final class IndexingCoordinator {
     check,
     storage: storage,
     runs: runs,
+    roots: roots,
   );
 
   static Future<IndexingCoordinator> forApplication(
@@ -134,6 +135,34 @@ final class IndexingCoordinator {
     );
   });
 
+  /// Resolve the single native intent under the same lock as root mutations.
+  /// Only the exact tree and owner (including conflicts) can affect cleanup.
+  Future<SafRelease> reconcile() async => _exclusive(_settle);
+
+  Future<SafRelease> _settle() async {
+    final storage = _storage;
+    if (storage == null) return SafRelease.absent;
+    final path = database.databasePath;
+    try {
+      final op = await storage.pending(path);
+      if (op == null) return SafRelease.absent;
+      final root = await _roots.forClaim(op.tree, op.owner);
+      final decision = root == null
+          ? SafDecision.release
+          : root.safOwner == op.owner
+          ? SafDecision.keep
+          : SafDecision.shared;
+      return await storage.settle(path, op, decision);
+    } catch (error) {
+      throw PendingGrantRelease._(
+        reconcile,
+        unresolved:
+            error is! SafAccessException ||
+            error.reason == SafAccessError.invalidRegistry,
+      );
+    }
+  }
+
   /// A fresh claim makes compensation safe even for a duplicate selection.
   Future<IndexedRoot?> pickAndroid(
     String? displayName, {
@@ -144,14 +173,17 @@ final class IndexingCoordinator {
       throw IndexOutcome.unauthorized;
     }
     final owner = 'index-${_token()}';
-    final locator = await storage.pickTree(
-      owner: owner,
-      initialTree: initialTree,
-    );
-    if (locator == null) return null;
+    String? locator;
+    IndexedRoot? registered;
     try {
+      locator = await storage.pickTree(
+        owner: owner,
+        initialTree: initialTree,
+        database: database.databasePath,
+      );
+      if (locator == null) return null;
       if (!await _check(locator, owner)) throw IndexOutcome.unauthorized;
-      return await _roots.create(
+      registered = await _roots.create(
         displayName:
             displayName ?? await storage.folderName(locator, owner: owner),
         locator: locator,
@@ -160,23 +192,61 @@ final class IndexingCoordinator {
         safOwner: owner,
       );
     } catch (_) {
-      try {
-        await storage.release(locator, owner: owner);
-      } on SafAccessException {
-        throw PendingGrantRelease._(storage, locator, owner);
+      // A lost INSERT reply can describe a committed registration. Never
+      // compensate on the strength of an exception or an unreadable database.
+      if (locator != null) {
+        try {
+          final durable = await _roots.forClaim(locator, owner);
+          if (durable?.safOwner == owner) registered = durable;
+        } catch (_) {
+          throw PendingGrantRelease._(reconcile, unresolved: true);
+        }
       }
-      rethrow;
+      if (registered == null) {
+        await _settle();
+        rethrow;
+      }
     }
+    await _settle();
+    return registered;
   });
 
-  Future<bool> remove(String id) async => _exclusive(() async {
+  Future<bool> remove(
+    String id, {
+    void Function()? onRemoved,
+  }) async => _exclusive(() async {
     final root = await _roots.getById(id);
     if (root == null) return false;
     if (root.platform != platform) throw IndexOutcome.unauthorized;
-    if (root.safOwner case final owner?) {
-      await _storage!.release(root.locator, owner: owner);
+    final owner = root.safOwner;
+    if (platform != IndexedPlatform.android || owner == null) {
+      return _roots.remove(id);
     }
-    return _roots.remove(id);
+    try {
+      await _storage!.prepareRemoval(
+        database.databasePath,
+        root.locator,
+        owner,
+      );
+      if (!await _roots.remove(id)) {
+        throw StateError('Folder deletion was not confirmed.');
+      }
+    } catch (_) {
+      final IndexedRoot? durable;
+      try {
+        durable = await _roots.getById(id);
+      } catch (_) {
+        throw PendingGrantRelease._(reconcile, unresolved: true);
+      }
+      if (durable != null) {
+        await _settle();
+        rethrow;
+      }
+    }
+    // A slow or failed OS release must not keep deleted search rows visible.
+    onRemoved?.call();
+    await _settle();
+    return true;
   });
 
   IndexSession refresh(String rootId) {

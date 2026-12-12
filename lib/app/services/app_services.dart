@@ -37,13 +37,25 @@ class AppServices {
       ) async => await engine.hasAccess(row.root)
           ? row.summary
           : row.summary.withOutcome(IndexOutcome.unauthorized);
-      final folders = <FolderSummary>[];
-      while (true) {
-        final page = await roots.summaries(afterId: folders.lastOrNull?.id);
-        for (final row in page) {
-          folders.add(await check(row));
+      Future<List<FolderSummary>> loadFolders() async {
+        final folders = <FolderSummary>[];
+        while (true) {
+          final page = await roots.summaries(afterId: folders.lastOrNull?.id);
+          if (page.isEmpty) return folders;
+          for (final row in page) {
+            folders.add(await check(row));
+          }
         }
-        if (page.isEmpty) break;
+      }
+
+      final folders = await loadFolders();
+      PendingGrantRelease? pending;
+      if (engine.platform == IndexedPlatform.android) {
+        try {
+          await engine.reconcile();
+        } on PendingGrantRelease catch (failure) {
+          pending = failure;
+        }
       }
       final search = FilenameSearchController(
         (scope, after, id) => repository.search(
@@ -54,7 +66,10 @@ class AppServices {
           requestId: id,
         ),
       );
-      final index = IndexController(
+      late final IndexController index;
+      index = IndexController(
+        pending: pending,
+        reload: loadFolders,
         initial: folders,
         android: engine.platform == IndexedPlatform.android,
         lookup: IndexRunRepository(db).lookup,
@@ -72,7 +87,8 @@ class AppServices {
           return root == null ? null : FolderSummary.registered(root);
         },
         start: engine.refresh,
-        unregister: engine.remove,
+        unregister: (id) =>
+            engine.remove(id, onRemoved: () => index.removed(id)),
         read: (id) async => check((await roots.summaries(onlyId: id)).single),
         changed: search.indexChanged,
       );
@@ -84,8 +100,11 @@ class AppServices {
         }
       });
     } catch (_) {
-      await coordinator?.dispose();
-      await db.close();
+      try {
+        await coordinator?.dispose();
+      } finally {
+        await db.close();
+      }
       rethrow;
     }
   }

@@ -4,7 +4,7 @@ import '../application/indexing_session.dart';
 import '../domain/folder_summary.dart';
 import '../domain/indexed_root.dart';
 
-final class IndexedRootRepository {
+class IndexedRootRepository {
   const IndexedRootRepository(this._database);
 
   final DatabaseService _database;
@@ -85,6 +85,23 @@ final class IndexedRootRepository {
       );
     }
     return _readRoot(rows.single);
+  }
+
+  /// A single snapshot answers both ownership and same-tree protection.
+  /// Two matches or a reused owner on a different tree are ambiguous.
+  Future<IndexedRoot?> forClaim(String tree, String owner) async {
+    final rows = await _database.select(
+      """SELECT * FROM indexed_roots
+         WHERE saf_owner = ? OR (platform = 'android' AND locator = ?)
+         LIMIT 2""",
+      [owner, tree],
+    );
+    if (rows.isEmpty) return null;
+    final root = _readRoot(rows.single);
+    if (root.platform != IndexedPlatform.android || root.locator != tree) {
+      throw StateError('Inconsistent folder ownership.');
+    }
+    return root;
   }
 
   Future<IndexedRoot?> getById(String id) async {

@@ -17,6 +17,8 @@ class IndexController extends ChangeNotifier {
     required this.changed,
     required this.lookup,
     this.android = false,
+    this.reload,
+    this._pending,
     Iterable<FolderSummary> initial = const [],
   }) : folders = {for (final folder in initial) folder.id: folder};
 
@@ -27,10 +29,12 @@ class IndexController extends ChangeNotifier {
   final void Function({String? removedId}) changed;
   final Future<IndexResult?> Function(String runId) lookup;
   final bool android;
+  final Future<List<FolderSummary>> Function()? reload;
   final Map<String, FolderSummary> folders;
   IndexSession? _session;
   IndexSession? get session => _session;
   PendingGrantRelease? _pending;
+  bool get unresolved => _pending?.unresolved ?? false;
   bool get needsRelease => _pending != null;
   bool _disposed = false;
   bool busy = false;
@@ -95,8 +99,10 @@ class IndexController extends ChangeNotifier {
   Future<void> remove(String id) => _exclusive(() async {
     try {
       await unregister(id);
+    } on PendingGrantRelease catch (failure) {
+      if (!_disposed && failure.unresolved) changed();
+      rethrow;
     } catch (_) {
-      // The native release may already have succeeded before a database error.
       if (!_disposed) {
         error = 'Could not confirm removal. Retry removal or reopen Seekspan.';
         try {
@@ -108,14 +114,28 @@ class IndexController extends ChangeNotifier {
       }
       return;
     }
-    if (_disposed) return;
-    folders.remove(id);
-    changed(removedId: id);
+    removed(id);
   });
+
+  void removed(String id) {
+    if (_disposed || folders.remove(id) == null) return;
+    changed(removedId: id);
+    notifyListeners();
+  }
 
   Future<void> retryRelease() => _exclusive(() async {
     await _pending?.retry();
-    if (!_disposed) _pending = null;
+    if (_disposed) return;
+    final latest = await reload?.call();
+    if (_disposed) return;
+    if (latest != null) {
+      final previous = folders.keys.toSet();
+      folders
+        ..clear()
+        ..addEntries(latest.map((row) => MapEntry(row.id, row)));
+      changed(removedId: previous.difference(folders.keys.toSet()).firstOrNull);
+    }
+    _pending = null;
   }, releasing: true);
 
   Future<void> _exclusive(

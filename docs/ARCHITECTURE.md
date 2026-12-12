@@ -119,11 +119,35 @@ The system ExternalStorageProvider at `com.android.externalstorage.documents` is
 
 The caller supplies a stable owner key per independent root registration (1–128 ASCII letters, digits, dots, hyphens or underscores). Re-selecting for the same owner and exact URI is idempotent. Independent owners can share a grant. Release removes that owner's claim and only drops a known managed grant after the last claim and active lease disappear. A busy release can be retried after scan cleanup. Untracked pre-existing grants remain held. Check persisted read and validate the root document independently on every scan. An OS grant may outlive a deleted directory.
 
+### Android permission recovery
+
+The original picker took the Android read before writing the ownership ledger. The Dart caller then inserted the root and treated every error as proof of failure. A lost reply after commit could release a valid grant. Removal used the reverse order and could strand a registered folder without its grant. Android, private preferences and SQLite have independent commit points.
+
+The coordinator already serializes picker, registration, removal and refresh per database. A single pending operation in the existing private `saf_owners` preferences therefore suffices. The operation records add or remove, the exact canonical tree, the random index owner, a digest of the database path and a nonce. A SHA-256 token binds these values and the sorted claim set, including the pre-existing marker. The token detects stale replies and inconsistent records. The native worker commits the new owner and operation together before taking a grant. No additional preferences file, SQL migration or persistent tree catalog is needed.
+
+After SQLite initialization, exclusive locking, run recovery and a successful summary load, `AppServices` reconciles before exposing the controllers. Each registered root is independently checked for its native owner and actual Android persisted read. A failed check marks it unavailable in memory. The historical publication stays searchable. Startup and retry do no tree enumeration or grant acquisition. The picker remains explicit.
+
+Under the coordinator slot, read at most one intent. One worker query looks for the owner anywhere or the exact Android tree, with a second row sufficient to detect conflict. A matching pair keeps the claim. A different or legacy owner on the same tree protects the grant while the pending claim is retired. With no matching row, retire only the intent’s claim. Multiple matches, mismatched trees, unreadable state or a changed token prevent destructive cleanup. The native worker revalidates the operation under the same process lock as leases, refuses active use, checks actual persisted read, and drops only the last known managed read. After confirming absence it commits the ledger change and intent deletion together. Shared or pre-existing grants skip the OS release. A retry repeats the lookup, including after lost replies. Database identity assumes one private catalog per stable path.
+
+| Interruption or failure | Durable result and recovery |
+| --- | --- |
+| Before launch, picker cancelled, or result lost before the worker starts | No persistent change. An in-process picker gate rejects overlap. Configuration reattachment reuses the activity result key. Permanent detach errors pending calls. A fresh engine cannot consume the old picker result. |
+| Native intent write fails, or process stops before taking read | No new read is requested on a failed commit. A saved provisional claim can be retired without an OS drop if no read exists. A failed preferences commit can affect the in-memory cache. A new synchronous write must succeed before trusting it again. |
+| After taking read, before verification, display-name lookup, SQLite insert or legacy bind | The pending owner already exists. With no committed registration, compensate that owner. Duplicate picks protect the existing root. An engine detach can leave a worker action to finish, covered by the same intent. |
+| After SQLite insert or bind, before acknowledgement or scanning | Look up the exact pair even after a write exception. Keep the registration. A folder without a first publication can be indexed manually. After acknowledgement there is no remaining intent. |
+| Before removal intent or before the metadata delete commits | The root still exists. Preserve its grant. An aborted transaction leaves the publication intact. Recovery never retries the deletion itself. |
+| After the confirmed metadata delete commits, before release or its response | Invalidate scoped search on confirmation. An absent root permits the previously recorded cleanup. A lost delete reply requires a durable reread. |
+| Lease, provider error, interrupted OS release, failed final preferences commit or a second crash during recovery | Keep the operation retryable. If the read is already absent, finish the ledger without a second drop. If the final write committed, the next check sees no operation. |
+| Initialization fails, ownership is inconsistent or an outcome cannot be read | Skip release. Retry opening the intact database or use **Retry check**. Pending reconciliation pauses folder mutations. Search uses the last published rows. Persistent corruption may require separate repair. |
+
+The design assumes one Android application process and cooperating grant users. Native control runs on the existing bounded worker. Each touched tree allows up to 1,024 claim entries. A path mismatch fails closed. Legacy claims without an intent, unknown OS grants and lost registry data lack evidence for automatic cleanup. No scan or registration is inferred from them. An external revocation can occur after any check. See [ADR 0005](adr/0005-transactional-index-publication.md) and the [device evidence](TESTING.md#android-permission-recovery).
+
 ### In-process channel protocol
 
 | Method on `com.seekspan.seekspan/saf.v1` | Request and reply |
 | --- | --- |
-| `pick` | Owner and optional initialTree. Returns a canonical tree URI after persistence, null on picker cancellation, or a structured platform error. |
+| `pick` | Owner and optional initialTree. The index supplies its database path to journal acquisition. Returns the canonical tree after persistence, null on cancellation or a path-free error. |
+| `prepareRemoval`, `pending`, `settle` | Record the removal before SQLite deletion, read the scoped intent, then apply keep, shared or release against its exact token. Only the coordinator supplies a decision. |
 | `folderName` | Tree and owner. Reads only the provider display name after checking persisted ownership on the bounded worker. |
 | `hasRead`, `release` | Exact tree, plus owner for release. Replies are a persisted-read boolean or released / retained / absent. |
 | `start` | Tree. Returns a native UUID. One active session per engine. A competing start fails busy. Validation and provider I/O start on the first pull. |
