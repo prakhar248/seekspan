@@ -41,7 +41,7 @@ flowchart LR
     Peer <-->|"Authenticated LAN traffic"| Other
 ```
 
-The UI owns selection, consent, progress and cancellation. Dart services coordinate scans, searches and transfers. A platform adapter provides root selection, enumeration, metadata, stream access and destination creation. Kotlin or Windows C++ integrations are candidates where existing Flutter APIs fall short. The local UI uses built-in Flutter listenables. Peer services and transfers are proposals.
+The UI owns selection, consent, progress and cancellation. Dart services coordinate scans, searches and transfers. A platform adapter provides root selection, enumeration, metadata, stream access and destination creation. Kotlin or Windows C++ integrations are candidates where existing Flutter APIs fall short. The local UI uses built-in Flutter listenables. The diagnostic lab implements a small subset of peer services. The illustrated connection to the index and all transfers remain proposals.
 
 ## Local application lifecycle
 
@@ -186,6 +186,18 @@ flowchart LR
 Open the database and construct `IndexingCoordinator.forApplication(database)`. Call `registerWindows` with a user-selected directory or invoke `pickAndroid` from a user gesture. Pass the returned root ID to `refresh`. Each session exposes its latest progress, a cancellation method and one terminal result. A synchronous progress listener can observe staging without accumulating a stream backlog. Remove a registration through `remove`. The owner disposes the coordinator before closing the shared database.
 
 One database worker holds SQLite's exclusive connection lock for its lifetime. Recovery runs after migration and before readiness. The scanner and database each do blocking work off the UI isolate. A coordinator holds no database transaction while traversing the tree, checking permissions or waiting for the consumer. Read [ADR 0005](adr/0005-transactional-index-publication.md) for the SQL boundaries, failure semantics, authorization and disk trade-offs.
+
+## Peer foundation
+
+The shell owns a lazy `DeviceIdentityService` through `AppServices`. Devices requests only its public view after **Show fingerprint**. Startup and index recovery never wait on identity storage. Closing the app rejects new identity initialization and waits for one already in progress. The Windows store lives under the same excluded per-app LocalAppData directory resolved by the scanner. The Android adapter uses internal no-backup storage. Neither touches SQLite. See [ADR 0007](adr/0007-peer-identity-and-diagnostics.md) for the record, concurrent writers and recovery.
+
+Only `tool/peer_lab.dart` composes the diagnostic services. It runs in debug mode with separate credentials. Each process publishes a fresh public test certificate to its private operator interface. A local operator supplies the selected interface address, other endpoint and expected DER from the other device. A process-specific command ID prevents replaying stale control files. Access to the local account and authorized USB debugging is trusted.
+
+- `DiscoveryService` starts and stops explicitly. `MdnsLink` owns a link-scoped IPv4 multicast socket and, on Android, one Wi-Fi multicast lock. Observations expire in memory and never trigger a connection. A restart discards observations and changes the label.
+- `DiagnosticTransport` binds TCP only on the selected address, filters the one provisioned source address, limits admission before TLS and verifies both certificates. An explicit ping opens a fresh connection. Discovery failure leaves the manually provisioned endpoint usable. The protocol has no database, search or file dependency.
+- Stop discovery before closing the listener, cancel pending attempts and close accepted sockets. Stop on engine detach and expire the debug session after five minutes of foreground operation. The OS can terminate a process without running cleanup. Remote leases bound stale presence.
+
+See the [implemented wire profile](PROTOCOL.md#implemented-diagnostic-profile), [threat boundaries](THREAT_MODEL.md#diagnostic-boundary) and [physical evidence](TESTING.md#peer-foundation). The following sections describe future product behavior.
 
 ## Distributed search
 

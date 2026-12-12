@@ -1,10 +1,54 @@
 # Peer protocol v1
 
-**Status — proposal for review.** The starter app implements no discovery service, pairing flow, peer listener or transfer format. The `v1` below identifies a candidate wire format. The product milestone is v0.1.0.
+**Status** — Only the following diagnostic profile is implemented. Production pairing, grants, query and retrieval messages are proposals for v0.1.0.
+
+## Implemented diagnostic profile
+
+The separate lab accepts only canonical dotted-decimal RFC 1918 IPv4 and a decimal port 1–65535. The operator must select a real local address and a different peer in the same /24. Exclude .0, .255, public, wildcard, DNS, IPv6 and loopback addresses. Tests have a distinct loopback constructor. The /24 check is a conservative subset policy for the tested hotspots. It does not prove a physical interface, prefix or peer identity. Confirm the selected private network independently. Use an exact TCP bind, source-bound connects and the configured peer IP for admission. Recheck interface index and address every second for multicast and every two seconds for the listener. On loss, stop the affected service. Reprovision changed addresses explicitly.
+
+### Discovery on the wire
+
+Use [mDNS](https://www.rfc-editor.org/rfc/rfc6762) and [DNS-SD](https://www.rfc-editor.org/rfc/rfc6763) on 224.0.0.251 UDP 5353. Only multicast reception uses wildcard binding. Join and select egress on the specified interface. A zero-ID PTR question browses `_seekspan._tcp.local.`. Each start chooses `ss-` followed by 24 random lowercase hex digits. A single authoritative answer contains the following four records.
+
+| Record | Content |
+| --- | --- |
+| PTR | Service type to temporary instance under that type |
+| SRV | Same instance to temporary label under `.local.` and the selected TCP port |
+| A | Temporary hostname to the selected private IPv4 address, required to match the packet source |
+| TXT | Only `v=1` on the instance. Other positive 1–3 digit versions are shown as incompatible observations. |
+
+Ignore self, malformed packets, extra fields, partial records and unrelated sources. No device name, stable fingerprint, account, grant, file information or query is advertised. The OS may independently advertise other services. Refresh the complete record and query about every five seconds. Rate-limit announcements to once per second. Treat a zero-TTL PTR from the observed address as departure. Expire silently lost peers after at most 15 seconds without refresh. Track at most 32 labels, replacing only transient observations and evicting the least recently refreshed. These limits allow missed packets on a small LAN. There is no persistent cache, automatic dial, system DNS fallback or trust transition.
+
+Accept at most 64 datagrams per second of up to 1,400 bytes for processing. A [zero-byte send](https://api.dart.dev/dart-io/RawDatagramSocket/send.html) retains at most one pending datagram for one writable retry. The next refresh can repair a dropped hint. This limited profile does not claim general Bonjour interoperability, full mDNS probing, split-packet resolution or background availability.
+
+### Authenticated HTTPS
+
+Both endpoints require [the synthetic TLS 1.3 policy](adr/0007-peer-identity-and-diagnostics.md). Verify the fixed SAN and the exact out-of-band DER on the client. Require a client certificate and verify its exact provisioned DER on the server. Check validity on both. A new certificate always needs a new pin. Only after verification, accept one strict HTTP/1.1 message per connection. Use CRLF lines and one blank line before the body.
+
+```http
+POST /v1/ping HTTP/1.1
+Host: diagnostic.seekspan.invalid
+Content-Type: application/json
+Seekspan-Request-Id: ec45ab21-88fe-4ba5-97ef-10be16e5b1fe
+Content-Length: 15
+Connection: close
+
+{"type":"ping"}
+```
+
+A success starts with `HTTP/1.1 200 OK`, omits Host, repeats the other headers in order including the same random UUIDv4, and returns exactly `{"type":"pong"}`. The route carries the protocol version. Only these canonical JSON bytes are accepted. Optional headers, alternate casing or whitespace, duplicate fields, chunking, compression, redirects, connection reuse and other routes are unsupported. This intentionally narrow decoder is specific to the diagnostic peers.
+
+Authenticated invalid requests return 400 `invalid_request`, excessive length returns 413 `limit_exceeded` and a different numeric major version returns 404 `unsupported_version`. The body is `{"error":{"code":"invalid_request","retryable":false}}` with the corresponding fixed code. Include the ID when validated. The client treats an unexpected status, body or ID as protocol failure. TLS failure, truncation, disconnect and timeout can close without a reply.
+
+Allow four inbound connections including handshakes, a requested TCP backlog of four and two outbound attempts per transport. Reject overflow immediately. Allow three seconds separately for TCP connect, TLS and the whole exchange including idle time. Limit each direction to 1,024 header bytes and 256 body bytes before decoding. A normal exchange needs less than 256 bytes total per direction. Small absolute budgets limit slow peers and avoid accumulating work behind them. Close on completion, timeout, short write or shutdown, retaining the underlying TCP handle during TLS. No retry loop or file route exists.
+
+## Proposed production protocol
+
+The remaining sections describe future work. The diagnostic certificate exchange cannot enroll a production device.
 
 ## Discovery and versioning
 
-While the app is running, advertise a candidate LAN service of type `_seekspan._tcp.local.` using mDNS/DNS-SD. Use a temporary instance label, an address and port, and a TXT hint `v=1`. Keep device fingerprints, user names, root names, filenames and queries out of advertisements. A user can enter a reachable LAN IP and port when multicast is unavailable. Both paths enter the same authentication flow. [DNS-Based Service Discovery](https://www.rfc-editor.org/rfc/rfc6763)
+After explicit user enablement, advertise a candidate LAN service of type `_seekspan._tcp.local.` using mDNS/DNS-SD. Use a temporary instance label, an address and port, and a TXT hint `v=1`. Keep device fingerprints, user names, root names, filenames and queries out of advertisements. A user can enter a reachable LAN IP and port when multicast is unavailable. Both paths enter the same authentication flow. [DNS-Based Service Discovery](https://www.rfc-editor.org/rfc/rfc6763)
 
 Use HTTPS with a reviewed TLS 1.3 implementation. The major version is the first path segment, such as `/v1/search`. An authenticated peer that cannot serve that major version returns `unsupported_version`. Reject unknown routes, unsupported content types and malformed required fields. Ignore unknown optional response fields within v1. Changing the interpretation of an existing field or relaxing a security requirement requires review and a new major version if incompatible.
 

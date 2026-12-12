@@ -8,6 +8,9 @@
 
 ### Added
 
+- Devices can create and show a persistent local P-256 fingerprint on demand. Windows uses current-user DPAPI and Android uses Keystore-protected internal storage. The production app remains offline and schema v3 is unchanged.
+- An isolated test harness supports transient mDNS/DNS-SD discovery, manual IPv4 endpoints and bounded HTTPS ping over mutually authenticated TLS 1.3 with explicitly provisioned synthetic certificates. Verified both directions on Windows and Android. Pairing, remote queries and transfers remain planned.
+
 - Production local Index and Search screens on Windows and Android. Added explicit native folder selection, automatic first indexing, progress and pre-publication cancellation, manual refresh, confirmed removal and restored folder state. Search uses debounced literal queries, folder and extension filters, lazy ranked results, keyset pagination and local history warnings.
 
 - Local filename search over published metadata with literal matching, extension and root filters, deterministic relevance and bounded pages. Schema v3 builds its filename index for existing catalogs. Added query benchmarks and native Windows and SAF search checks.
