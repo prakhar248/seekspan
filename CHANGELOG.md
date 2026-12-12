@@ -4,6 +4,8 @@
 
 ### Added
 
+- Production local Index and Search screens on Windows and Android. Added explicit native folder selection, automatic first indexing, progress and pre-publication cancellation, manual refresh, confirmed removal and restored folder state. Search uses debounced literal queries, folder and extension filters, lazy ranked results, keyset pagination and local history warnings.
+
 - Local filename search over published metadata with literal matching, extension and root filters, deterministic relevance and bounded pages. Schema v3 builds its filename index for existing catalogs. Added query benchmarks and native Windows and SAF search checks.
 
 - Transactional indexing for manually authorized Windows and Android roots. Schema v2 stages metadata per run, preserves matching file IDs, reconciles deletions on complete refresh, and recovers abandoned attempts. Added crash, reconciliation and device harnesses and an end-to-end Windows benchmark.

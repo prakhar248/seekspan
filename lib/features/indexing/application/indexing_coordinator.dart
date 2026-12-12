@@ -136,7 +136,7 @@ final class IndexingCoordinator {
 
   /// A fresh claim makes compensation safe even for a duplicate selection.
   Future<IndexedRoot?> pickAndroid(
-    String displayName, {
+    String? displayName, {
     String? initialTree,
   }) async => _exclusive(() async {
     final storage = _storage;
@@ -152,7 +152,8 @@ final class IndexingCoordinator {
     try {
       if (!await _check(locator, owner)) throw IndexOutcome.unauthorized;
       return await _roots.create(
-        displayName: displayName,
+        displayName:
+            displayName ?? await storage.folderName(locator, owner: owner),
         locator: locator,
         platform: platform,
         createdAt: DateTime.now(),
@@ -241,6 +242,8 @@ final class IndexingCoordinator {
             batch.files.any(_invalid)) {
           throw IndexOutcome.invalidScan;
         }
+        s.report(IndexPhase.staging, observed: p);
+        if (s.cancelled) throw IndexOutcome.cancelled;
         await _runs.stage(id, batch.files);
         s.report(IndexPhase.scanning, observed: p, staged: p.filesDiscovered);
       }
@@ -333,6 +336,16 @@ final class IndexingCoordinator {
       /* Outcome remains unknown until durable state is readable. */
     }
     return IndexResult(s.rootId, s.runId, IndexOutcome.unresolved);
+  }
+
+  /// Startup availability check only. A refresh always authorizes again.
+  Future<bool> hasAccess(IndexedRoot root) async {
+    try {
+      await _authorize(root);
+      return true;
+    } on IndexOutcome {
+      return false;
+    }
   }
 
   Future<void> _authorize(IndexedRoot root) async {

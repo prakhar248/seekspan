@@ -1,11 +1,53 @@
 import '../../../core/database/database_service.dart';
 import '../../../core/database/database_exception.dart';
+import '../application/indexing_session.dart';
+import '../domain/folder_summary.dart';
 import '../domain/indexed_root.dart';
 
 final class IndexedRootRepository {
   const IndexedRootRepository(this._database);
 
   final DatabaseService _database;
+
+  /// One bounded read per group of folders, never one lookup per search hit.
+  /// Runs have random IDs and no time column. Their rowid tracks insertion order.
+  Future<List<({IndexedRoot root, FolderSummary summary})>> summaries({
+    String? afterId,
+    String? onlyId,
+  }) async {
+    final rows = await _database.select(
+      '''
+      SELECT r.*,
+        (SELECT count(*) FROM files WHERE root_id = r.id) AS published,
+        (SELECT status FROM index_runs WHERE root_id = r.id
+         ORDER BY rowid DESC LIMIT 1) AS latest
+      FROM indexed_roots r WHERE ${onlyId == null ? 'r.id > ?' : 'r.id = ?'}
+      ORDER BY r.id LIMIT 100
+    ''',
+      [onlyId ?? afterId ?? ''],
+    );
+    return rows
+        .map((row) {
+          final root = _readRoot(row);
+          final latest = row['latest'];
+          final outcome = root.status == IndexedRootStatus.inaccessible
+              ? IndexOutcome.unauthorized
+              : latest == 'running'
+              ? IndexOutcome.unresolved
+              : IndexOutcome.values.asNameMap()[latest];
+          return (
+            root: root,
+            summary: FolderSummary(
+              root.id,
+              root.displayName,
+              row['published'] as int,
+              root.lastIndexedAt,
+              outcome,
+            ),
+          );
+        })
+        .toList(growable: false);
+  }
 
   Future<IndexedRoot> create({
     required String displayName,

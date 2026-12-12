@@ -45,7 +45,7 @@ class SettingsScreen extends StatelessWidget {
         const SizedBox(height: 8),
         const Text(
           'Seekspan is a file search utility in early development for Windows '
-          'and Android. This build includes the app shell and appearance settings.',
+          'and Android. Search is local to this device. Pairing and transfers are planned.',
         ),
       ],
     );

@@ -1,6 +1,6 @@
 # Roadmap
 
-Seekspan has a Flutter application shell. These versions describe the intended order of work. Dates, dependencies and platform support beyond Windows and Android remain open.
+Seekspan supports local indexing and filename search on Windows and Android. These versions describe the intended order of work. Dates, dependencies and platform support beyond Windows and Android remain open.
 
 | Version | Intended outcome | Evidence to review |
 | --- | --- | --- |
@@ -15,10 +15,10 @@ Seekspan has a Flutter application shell. These versions describe the intended o
 
 ## Suggested v0.1.0 delivery order
 
-1. **Local index and search.** Start with a Windows slice from user-selected root through recursive scan, SQLite persistence, manual refresh and a filename or extension lookup. Keep storage locators behind a shared interface. Exercise it early with an Android SAF document tree, including permission loss.
+1. **Local index and search.** Maintain the Windows and Android workflows from explicit selection through SQLite publication and local search. Verify retention after access loss and clean up interrupted registrations.
 2. **Peer trust.** Prove identity provisioning, verification, trust persistence and revocation on two physical devices. Add LAN discovery and manual connection using the same verification path.
 3. **Federated queries.** Search each authorized index under the peer's grants. Combine results with source attribution, deadlines and partial failure reporting.
 4. **Verified retrieval.** Pull a file in each direction, stream to a user-selected destination, verify the digest and exercise cancellation, access withdrawal and destination errors.
 5. **Release evidence.** Complete the two-device acceptance run, benchmark the targets and record limitations against the corresponding build.
 
-For the first implementation milestone, a user should be able to select a Windows fixture tree, find a nested file, restart the app and repeat the search from the persisted index. An aborted refresh should identify the affected root and discard the unfinished scan. A finished scan with unreadable entries should report the gaps and keep accessible siblings searchable.
+The local slice is implemented on Windows and Android. Only complete scans publish changes. See [local acceptance evidence](TESTING.md#production-local-ui). Before peer work, harden Android grant recovery after interruption, especially orphan claims between grant acquisition and registration. The [publication ADR](adr/0005-transactional-index-publication.md) describes the remaining race.

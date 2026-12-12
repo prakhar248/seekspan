@@ -50,6 +50,12 @@ A LAN observer may see presence, endpoint addresses, timing and approximate tran
 
 Review the pairing UX and TLS provider integration before connecting real personal devices. Validate opened-file containment on Windows and grant loss and failed publication on Android with the actual adapters. Record measured resource limits and unresolved platform guarantees in the relevant ADR and test plan. Revisit this model before adding offline catalogs, background availability or internet routing. [Secure peer communication ADR](adr/0004-secure-peer-communication.md) · [Testing](TESTING.md) · [Reporting security issues](../SECURITY.md)
 
+## Local user interface
+
+A picker selection is an explicit local indexing request. Recheck the native policy at registration and refresh. The Android display label comes from an owned document metadata query. Never derive a path from a document ID. A failed registration releases only its new claim. An interrupted grant-to-registration sequence may leave a claim without a database row, as described in [ADR 0005](adr/0005-transactional-index-publication.md).
+
+Screen contents reveal names, root labels and typed queries to anyone with local screen access. The app disables keyboard suggestions and personalized learning for search inputs where the platform supports it. These hints cannot control a third-party keyboard or OS capture. Use synthetic fixtures for screenshots. Normal errors omit raw exceptions. In-memory search pages can retain prior observations until invalidation or process exit. Removal resets the visible search and invalidates outstanding responses. No result action opens, shares or reveals a locator. Future retrieval must validate current authorization, containment and object identity independently.
+
 ## Transactional refresh boundary
 
 Both published rows and staging contain sensitive names and local locators. Staging lives inside the existing private database and sidecars covered by the Android backup exclusions. Deleting staging frees pages for reuse. SQLite pages, WAL frames and OS backups may retain earlier bytes. Local database encryption and secure erasure remain outside this milestone.

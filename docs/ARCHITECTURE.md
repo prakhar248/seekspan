@@ -41,7 +41,29 @@ flowchart LR
     Peer <-->|"Authenticated LAN traffic"| Other
 ```
 
-The UI owns selection, consent, progress and cancellation. Dart services coordinate scans, searches and transfers. A platform adapter provides root selection, enumeration, metadata, stream access and destination creation. Kotlin or Windows C++ integrations are candidates where existing Flutter APIs fall short. Riverpod is a candidate for presenting service state to the UI. Package choices and the public interfaces require validation on both platforms.
+The UI owns selection, consent, progress and cancellation. Dart services coordinate scans, searches and transfers. A platform adapter provides root selection, enumeration, metadata, stream access and destination creation. Kotlin or Windows C++ integrations are candidates where existing Flutter APIs fall short. The local UI uses built-in Flutter listenables. Peer services and transfers are proposals.
+
+## Local application lifecycle
+
+`SeekspanApp` retains one initialization future across navigation, resize and theme changes. `AppServices.open` opens the database, then constructs `IndexingCoordinator.forApplication`. The worker owns migration and abandoned-run recovery before readiness. No screen repeats recovery. If initialization fails, partially constructed resources close and a path-free retry screen appears. Retry starts a new attempt without deleting the database.
+
+The coordinator owns platform checks, scanners, registration, Android claims, run transitions and all writes. The root repository reads summaries in pages of 100 on the same worker, including published counts and the last inserted run per root (schema v3 has no run timestamp, so the query uses rowid order). Startup checks registered access serially without enumeration. A persisted Android read does not prove the tree still exists. Folder labels and warnings live in one map keyed by root ID. The UI retains no locators there. Published file reads go through `LocalSearchRepository`. `IndexedFileRepository` remains the low-level metadata API. The UI needs neither direct file CRUD nor a second worker.
+
+The two application-owned ChangeNotifiers receive operations at construction. Riverpod could manage dependency scopes and disposal in a larger graph. Here a single owner, two controllers and one explicit mutation callback make ordering and lifetime testable without a new package, generated code or changes to theme state. The screen owns only transient UI objects such as focus and scroll controllers. The shell handles F3 and Ctrl+F through Flutter keyboard events while the app route is current and unregisters the handler on disposal. No OS keyboard hook is installed. Session progress uses the coordinator's existing ValueListenable. Leaving Index detaches the view while the session keeps running.
+
+On a cooperative exit, stop controller updates and timers, dispose the coordinator (request cancellation or await publication), then close the worker. Detach and widget disposal also request idempotent cleanup. The OS may terminate the app without waiting. There is no service that resumes a scan. Startup recovers unfinished runs and reads committed metadata. A worker loss can still require reopening the app.
+
+## Native selection and index state
+
+The Windows runner already has an STA and UTF-16 conversion. A narrow MethodChannel presents one owned [native directory dialog](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/ne-shobjidl_core-_fileopendialogoptions) with filesystem and folder flags, no shortcut dereferencing and no addition to Recent. This uses the existing runner and Windows SDK without a new picker dependency. The selection is only a candidate for `registerWindows`. The production scanner rechecks NTFS eligibility and private storage exclusions. Android uses `pickAndroid` with a new claim, then queries the provider's display name under that claim. Failures, including duplicate selection and display-name lookup, compensate via the same owner. A pending release has an explicit retry action.
+
+The Index controller admits one operation at a time, including the picker and post-publication summary read. Registration immediately starts a scan. Batch discovery precedes the staging acknowledgement, so found and staged counts can differ. Elapsed time is sampled at progress events. There is no inferred total. Cancellation closes at publishing. The controller never converts a late result to cancellation. Failed scans keep counts and timestamps. An unresolved response triggers exact run-ID lookup. If still ambiguous, show unknown state and advise reopening. A successful removal clears the map entry and its search scope. Removal requires explicit confirmation and leaves files untouched.
+
+## Local query state
+
+Text changes invalidate rows and cursors immediately. After 250 ms without edits, the latest intent can run. The controller keeps one active repository call and one replaceable pending intent, even across pagination and retries. Generation and request ID checks suppress stale results and errors. SQL already submitted still completes. A busy response offers retry, including continuation from the same cursor if a later page fails.
+
+Lazy result slivers render loaded pages. Load more appends 50 at a time and holds the requested rows until reset. No total count query runs. Query or filter changes, publication, uncertain publication and removal reset to page one. Pages have independent snapshots. Lookup uses the shared folder map, without per-file database queries or access probes. Results display the last published metadata, including unknown values and known availability warnings. See [ADR 0006](adr/0006-local-filename-search.md).
 
 ## Local files and permissions
 
@@ -56,7 +78,7 @@ Paths, content URIs and private locators stay on the owning device. Persist a SA
 
 ## Local index foundation
 
-`DatabaseService.open()` resolves `seekspan.db` through `path_provider` in the OS application-support directory. On Android this is the app's internal files directory. Android backup rules exclude the database and its journal, WAL and shared-memory sidecars from cloud backup and device transfer. On Windows the plugin uses the per-user Roaming AppData folder, which is subject to Windows profile policies. Tests supply an absolute path within a fresh temporary directory. The shell does not open the database because the placeholder screens have no index consumer.
+`DatabaseService.open()` resolves `seekspan.db` through `path_provider` in the OS application-support directory. On Android this is the app's internal files directory. Android backup rules exclude the database and its journal, WAL and shared-memory sidecars from cloud backup and device transfer. On Windows the plugin uses the per-user Roaming AppData folder, which is subject to Windows profile policies. Tests supply an absolute path within a fresh temporary directory. The shell shares this one service across Index and Search.
 
 | Table | Version 1 columns and integrity |
 | --- | --- |
@@ -102,6 +124,7 @@ The caller supplies a stable owner key per independent root registration (1–12
 | Method on `com.seekspan.seekspan/saf.v1` | Request and reply |
 | --- | --- |
 | `pick` | Owner and optional initialTree. Returns a canonical tree URI after persistence, null on picker cancellation, or a structured platform error. |
+| `folderName` | Tree and owner. Reads only the provider display name after checking persisted ownership on the bounded worker. |
 | `hasRead`, `release` | Exact tree, plus owner for release. Replies are a persisted-read boolean or released / retained / absent. |
 | `start` | Tree. Returns a native UUID. One active session per engine. A competing start fails busy. Validation and provider I/O start on the first pull. |
 | `next` | Session ID. Returns files, issues, cumulative progress, nullable status and nullable terminal issue. One outstanding pull. A terminal page closes the session before delivery. |

@@ -2,7 +2,15 @@
 
 *Your files. All your devices. One search.*
 
-Seekspan is in **early development**. The Flutter application shell opens to a search preview and includes Devices, Index, Transfers and Settings. Navigation adapts to the available width. Settings can follow the system appearance or switch to Light or Dark for the current session. The local SQLite foundation persists root and file metadata, and standalone scanners enumerate authorized Windows NTFS directories and Android document trees. The indexing coordinator publishes complete scans to SQLite. The local filename-search repository serves ranked pages from published metadata. Production folder selection, search controls, device pairing and transfers are planned for v0.1.0.
+Seekspan searches filenames on **this device**. Choose folders, refresh them manually, and search their last complete indexes on Windows x64 or Android ARM64. The local index survives restart. Cross-device search, discovery, pairing, opening files and transfers are unimplemented. Devices and Transfers are previews. Settings applies System, Light or Dark for the current session.
+
+## Search a local folder
+
+1. Open **Index → Add folder**. Windows accepts a local NTFS directory below a drive root. Avoid links, network locations, cloud placeholders and Seekspan storage. Android opens the system tree picker. Choose a local folder in device storage, select **Use this folder** and allow access. Seekspan persists read access only.
+2. Indexing starts immediately. Watch files found and staged. Navigate to other screens freely. **Cancel indexing** is available until finalization. A complete refresh replaces that folder's published metadata atomically.
+3. Open **Search** or press **F3** in the app. Type part of a filename. Characters such as `%` and `_` are literal. ASCII letter case is ignored. Use **All folders** to choose a folder and **Extension** for a suffix such as `txt` or **No extension**. Filters require a nonblank name query. **Load more** requests another 50 results.
+4. Use **Refresh** after changing files. Cancelled, failed or interrupted scans retain the last successful metadata. A result does not verify current access or existence. If publication is unconfirmed, reopen Seekspan to check the recovered state. If access is lost, restore the folder or grant before retrying.
+5. To forget a folder, choose its trash icon and **Remove folder**. This deletes its indexed metadata and releases the registration's Android claim. Files stay on disk. To start over with a new grant, remove and add the folder again.
 
 ## How the MVP is meant to work
 
@@ -10,11 +18,12 @@ Suppose a PDF is on your Windows laptop and you want to find it from your Androi
 
 Each device keeps its own file locators and index. Discovery helps find an address. Pairing verifies who is at that address, and the owner's sharing choices determine which results a peer can see. The MVP is designed to run without a central service, cloud storage or user accounts.
 
-## Run the application shell
+## Run locally
 
 The development baseline is Flutter 3.50.2 stable with Dart 3.14.2 on Windows x64. The Android test target is an Android 16 ARM64 device. With the Flutter SDK, Windows toolchain and project dependencies available, use these commands from the repository root to list devices and launch the Windows application.
 
 ```sh
+flutter pub get
 flutter devices
 flutter run -d windows
 ```
@@ -23,7 +32,7 @@ For Android, enable debugging on the test device and run `flutter run -d <device
 
 ## Local index foundation
 
-When a caller opens the database, Seekspan stores `seekspan.db` in the operating system's application-support directory. The Index and Search previews do not open it. The database stores metadata and opaque local locators. Android's app-private index is excluded from platform backup and device transfer. Seekspan uses standard SQLite without database-level encryption. See the [schema and worker design](docs/ARCHITECTURE.md#local-index-foundation) and [dependency decision](docs/adr/0002-use-sqlite.md).
+At startup Seekspan opens `seekspan.db` in the operating system's application-support directory. The database stores metadata and opaque local locators. Android's app-private index is excluded from platform backup and device transfer. Seekspan uses standard SQLite without database-level encryption. See the [schema and worker design](docs/ARCHITECTURE.md#local-index-foundation) and [dependency decision](docs/adr/0002-use-sqlite.md).
 
 For literal matching, extension and root filters, cursor ordering and measured performance, see the [filename search decision](docs/adr/0006-local-filename-search.md).
 
@@ -31,7 +40,7 @@ See the [transactional indexing design](docs/adr/0005-transactional-index-public
 
 ## Windows filesystem scanner
 
-The scanner library enumerates metadata for one explicitly authorized local NTFS directory. It streams bounded batches with progress and a final outcome. `WindowsFileScanner.forApplication()` automatically excludes the standard application-support and cache directories. Register any other directories holding Seekspan-private data. Run `flutter test test/windows_file_scanner_test.dart` on Windows to exercise temporary filesystem fixtures. The app shell still has placeholder folder selection and search screens. Application code can explicitly register, refresh and remove roots through the indexing coordinator. See the [scanner architecture](docs/ARCHITECTURE.md#windows-scanner-foundation) and [benchmark instructions](docs/TESTING.md#windows-scanner-benchmark).
+The scanner library enumerates metadata for one explicitly authorized local NTFS directory. It streams bounded batches with progress and a final outcome. `WindowsFileScanner.forApplication()` automatically excludes the standard application-support and cache directories. Register any other directories holding Seekspan-private data. Run `flutter test test/windows_file_scanner_test.dart` on Windows to exercise temporary filesystem fixtures. The Windows runner supplies the selection to the coordinator for authorization. See the [scanner architecture](docs/ARCHITECTURE.md#windows-scanner-foundation) and [benchmark instructions](docs/TESTING.md#windows-scanner-benchmark).
 
 ## Android filesystem scanner
 

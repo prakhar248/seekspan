@@ -1,6 +1,6 @@
 # v0.1.0 scope and acceptance
 
-Seekspan's first product release should let a person find a file on either of two running devices and retrieve a verified copy over their LAN. The repository currently contains the Flutter application shell with placeholder feature screens. The standalone Android adapter can already select and rescan an authorized local SAF tree in the development harness. The indexing engine now publishes complete scans to SQLite. Local filename search works through an asynchronous repository. Production search, folder management and refresh controls remain planned. Incomplete refreshes preserve the entire last successful index. The following scenarios describe the proposed release.
+Seekspan's first product release should let a person find a file on either of two running devices and retrieve a verified copy over their LAN. The application now implements the local portion on Windows and Android. Select a folder in Index to authorize and scan it, refresh or cancel manually, search published filenames with folder and extension filters, and reopen without a rescan. Incomplete refreshes retain the entire previous publication. Confirming removal deletes local metadata and leaves files intact. Results describe past observations. File opening and all peer features below remain future work. See the [local workflow](../README.md#search-a-local-folder) and [production validation](TESTING.md#production-local-ui).
 
 ## Two-device acceptance run
 
