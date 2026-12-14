@@ -9,7 +9,7 @@
 
 ### Fixed
 
-- Rapid QR refresh retries a briefly occupied UDP port without allowing socket sharing.
+- Rapid QR refresh now retries a briefly occupied UDP port on Linux as well as Windows and Android. The socket remains exclusive.
 - QR pairing caps elapsed time at issuance and keeps expired invitations invalid after clock rollback. A camera error during binding can no longer attach a preview observer after cleanup.
 
 - Revocation now verifies an existing tombstone when SQLite reports no update. An ignored write keeps the peer blocked for retry.

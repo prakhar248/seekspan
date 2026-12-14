@@ -191,7 +191,10 @@ void main() {
 
   Future<QrInvitation> display() async {
     await a.qr.present('Windows', a.transport, a.cert.bundle);
-    return a.qr.displayed!;
+    return a.qr.displayed ??
+        fail(
+          'Expected a live QR invitation after present (failure: ${a.qr.failure}, active: ${a.qr.active}).',
+        );
   }
 
   test('QR substituted TLS host cannot trigger proof construction', () async {
@@ -279,6 +282,25 @@ void main() {
       previous = next;
     }
     await b.qr.connect(previous, 'Android', b.transport, b.cert.bundle);
+    expect(a.policy.attempt?.state, PairState.verifying);
+    expect(a.policy.peers, isEmpty);
+  });
+
+  test('QR presentation recovers when a busy UDP port is released', () async {
+    final blocker = await RawDatagramSocket.bind(
+      a.endpoint.address,
+      a.endpoint.port,
+      reuseAddress: false,
+    );
+    addTearDown(blocker.close);
+    // Keep the port occupied through the initial bind, then release it on
+    // the next event turn. Only the production exchange may retry.
+    final pending = display();
+    await Future<void>.delayed(Duration.zero, blocker.close);
+    final invite = await pending;
+    expect(a.qr.failure, isNull);
+    expect(a.qr.displayed, same(invite));
+    await b.qr.connect(invite, 'Android', b.transport, b.cert.bundle);
     expect(a.policy.attempt?.state, PairState.verifying);
     expect(a.policy.peers, isEmpty);
   });

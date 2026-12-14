@@ -24,8 +24,8 @@ final class QrExchange {
     void Function() failed, [
     void Function()? retry,
   ]) async {
-    // Windows can retain the old UDP binding briefly after close(). Keep
-    // exclusive ownership and retry only address-in-use, never other errors.
+    // close() can return before the OS releases the previous UDP binding.
+    // Keep the port exclusive and retry only address-in-use errors.
     late final RawDatagramSocket socket;
     for (var attempt = 0; ; attempt++) {
       if (_closed) return;
@@ -40,7 +40,7 @@ final class QrExchange {
         final code = error.osError?.errorCode;
         final inUse =
             (Platform.isWindows && code == 10048) ||
-            (Platform.isAndroid && code == 98);
+            ((Platform.isLinux || Platform.isAndroid) && code == 98);
         if (!inUse || attempt >= 3) rethrow;
         await Future<void>.delayed(const Duration(milliseconds: 25));
       }
