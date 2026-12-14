@@ -56,4 +56,55 @@ void main() {
       throwsA(ProtocolFailure.limit),
     );
   });
+
+  test(
+    'pairing frames bind request route, direction, identities and request UUID',
+    () {
+      final id = requestId();
+      final msg = PairMessage(
+        PairAction.confirm,
+        'a' * 64,
+        'b' * 64,
+        requestId(),
+        requestId(),
+      );
+      final request = DiagnosticHttp.peerRequest(id, msg);
+      expect(
+        () => DiagnosticHttp.request().add(request),
+        throwsA(ProtocolFailure.invalid),
+      );
+      final frame = DiagnosticHttp.request(production: true);
+      expect(frame.add(request), isTrue);
+      final response = frame.reply(msg.withAction(PairAction.committed));
+      expect(
+        () => DiagnosticHttp.response(
+          requestId(),
+          production: true,
+          pair: true,
+        ).add(response),
+        throwsA(ProtocolFailure.invalid),
+      );
+      expect(
+        () => DiagnosticHttp.response(id, production: true).add(response),
+        throwsA(ProtocolFailure.invalid),
+      );
+      expect(
+        DiagnosticHttp.response(id, production: true, pair: true).add(response),
+        isTrue,
+      );
+      for (final bad in [
+        msg.withAction(PairAction.committed).encode(),
+        msg.encode().replaceFirst(msg.to, msg.from),
+        msg.encode().replaceFirst(msg.receiver, msg.sender),
+        msg.encode().replaceFirst(msg.sender, 'invalid'),
+        '${msg.encode()} ',
+        '[]',
+      ]) {
+        expect(
+          () => PairMessage.parse(bad, reply: false),
+          throwsA(ProtocolFailure.invalid),
+        );
+      }
+    },
+  );
 }

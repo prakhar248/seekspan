@@ -29,8 +29,17 @@ class _SeekspanAppState extends State<SeekspanApp> {
         await _shutdown();
         return AppExitResponse.exit;
       },
+      onHide: () => unawaited(_hide()),
       onDetach: () => unawaited(_shutdown()),
     );
+  }
+
+  Future<void> _hide() async {
+    try {
+      await (await _opening).devices?.disable();
+    } catch (_) {
+      // Startup failures have no active listeners.
+    }
   }
 
   Future<void> _shutdown() async {

@@ -60,6 +60,7 @@ final class DatabaseService {
   var _nextId = 0;
 
   late final DatabaseCapabilities capabilities;
+  bool get isOpen => !_stopped && _closing == null;
 
   /// Pass an absolute path with an existing parent for isolated tests.
   /// Production resolves seekspan.db under the OS application-support folder.

@@ -24,17 +24,28 @@ String requestId() {
 /// One strict HTTP/1.1 profile. No generic HTTP parser, proxy, redirects,
 /// chunking, compression, pipelining, optional headers or connection reuse.
 class DiagnosticHttp {
-  DiagnosticHttp.request() : _expected = null;
-  DiagnosticHttp.response(String id) : _expected = id;
+  DiagnosticHttp.request({this.production = false})
+    : _expected = null,
+      pair = false;
+  DiagnosticHttp.response(
+    String id, {
+    this.production = false,
+    this.pair = false,
+  }) : _expected = id;
+  final bool production;
+  bool pair;
+  PairMessage? message;
 
   static const maxHeaders = 1024;
   static const maxBody = 256;
   static const _ping = '{"type":"ping"}';
   static const _pong = '{"type":"pong"}';
-  static final _uuid = RegExp(
+  static final uuid = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
   );
-  static final _route = RegExp(r'^POST /v([1-9][0-9]{0,2})/ping HTTP/1\.1$');
+  static final _route = RegExp(
+    r'^POST /v([1-9][0-9]{0,2})/(ping|pair) HTTP/1\.1$',
+  );
 
   final String? _expected;
   final _bytes = <int>[];
@@ -48,10 +59,12 @@ class DiagnosticHttp {
     String? id,
     String body, {
     bool client = false,
+    bool production = false,
   }) => ascii.encode(
     [
       first,
-      if (client) 'Host: ${DiagnosticCertificate.host}',
+      if (client)
+        'Host: ${production ? PublicBundle.host : DiagnosticCertificate.host}',
       'Content-Type: application/json',
       if (id != null) 'Seekspan-Request-Id: $id',
       'Content-Length: ${body.length}',
@@ -63,6 +76,15 @@ class DiagnosticHttp {
 
   static Uint8List ping(String id) =>
       _encode('POST /v1/ping HTTP/1.1', id, _ping, client: true);
+  static Uint8List peerRequest(String id, PairMessage? message) => _encode(
+    'POST /v1/${message == null ? 'ping' : 'pair'} HTTP/1.1',
+    id,
+    message?.encode() ?? _ping,
+    client: true,
+    production: true,
+  );
+  Uint8List reply(PairMessage? message) =>
+      _encode('HTTP/1.1 200 OK', _id, message?.encode() ?? _pong);
   Uint8List pong() => _encode('HTTP/1.1 200 OK', _id, _pong);
 
   Uint8List error(ProtocolFailure e) {
@@ -108,8 +130,12 @@ class DiagnosticHttp {
     if (_bytes.length != offset + _length) throw ProtocolFailure.invalid;
     if (_unsupported) throw ProtocolFailure.version;
     // Exact JSON grammar rejects duplicate keys, type confusion and extras.
-    if (String.fromCharCodes(_bytes, offset) !=
-        (_expected == null ? _ping : _pong)) {
+    final body = String.fromCharCodes(_bytes, offset);
+    if (pair) {
+      message = PairMessage.parse(body, reply: _expected != null);
+      return true;
+    }
+    if (body != (_expected == null ? _ping : _pong)) {
       throw ProtocolFailure.invalid;
     }
     return true;
@@ -122,9 +148,12 @@ class DiagnosticHttp {
       final route = _route.firstMatch(first);
       if (route == null ||
           lines.isEmpty ||
-          lines.removeAt(0) != 'Host: ${DiagnosticCertificate.host}') {
+          lines.removeAt(0) !=
+              'Host: ${production ? PublicBundle.host : DiagnosticCertificate.host}') {
         throw ProtocolFailure.invalid;
       }
+      pair = route[2] == 'pair';
+      if (pair && !production) throw ProtocolFailure.invalid;
       _unsupported = route[1] != '1';
     } else if (first != 'HTTP/1.1 200 OK') {
       throw ProtocolFailure.invalid;
@@ -139,7 +168,7 @@ class DiagnosticHttp {
       throw ProtocolFailure.invalid;
     }
     final id = lines[1].substring(prefix.length);
-    if (!_uuid.hasMatch(id) || (_expected != null && _expected != id)) {
+    if (!uuid.hasMatch(id) || (_expected != null && _expected != id)) {
       throw ProtocolFailure.invalid;
     }
     _id = id;
@@ -151,5 +180,52 @@ class DiagnosticHttp {
       throw ProtocolFailure.limit;
     }
     _length = int.parse(count);
+  }
+}
+
+enum PairAction { confirm, reject, committed, rejected, pending }
+
+/// The orientation stays fixed in the response, including both attempt IDs.
+final class PairMessage {
+  const PairMessage(
+    this.action,
+    this.from,
+    this.to,
+    this.sender,
+    this.receiver,
+  );
+  final PairAction action;
+  final String from, to, sender, receiver;
+  String encode() => jsonEncode([action.name, from, to, sender, receiver]);
+  PairMessage withAction(PairAction value) =>
+      PairMessage(value, from, to, sender, receiver);
+
+  static PairMessage parse(String body, {required bool reply}) {
+    try {
+      final fields = (jsonDecode(body) as List).cast<String>();
+      final action = PairAction.values.byName(fields.first);
+      final id = RegExp(r'^[0-9a-f]{64}$');
+      if ((action == PairAction.confirm || action == PairAction.reject) ==
+              reply ||
+          !id.hasMatch(fields[1]) ||
+          !id.hasMatch(fields[2]) ||
+          fields[1] == fields[2] ||
+          !DiagnosticHttp.uuid.hasMatch(fields[3]) ||
+          !DiagnosticHttp.uuid.hasMatch(fields[4]) ||
+          fields[3] == fields[4]) {
+        throw ProtocolFailure.invalid;
+      }
+      final message = PairMessage(
+        action,
+        fields[1],
+        fields[2],
+        fields[3],
+        fields[4],
+      );
+      if (message.encode() != body) throw ProtocolFailure.invalid;
+      return message;
+    } catch (_) {
+      throw ProtocolFailure.invalid;
+    }
   }
 }

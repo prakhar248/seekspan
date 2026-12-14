@@ -1,6 +1,6 @@
 # ADR 0004 — Authenticate peers and authorize each operation
 
-**Status** — Proposed for security review. Pairing, key storage and TLS bindings need a working prototype on both platforms.
+**Status** — [ADR 0008](0008-production-pairing.md) implements pairing and authenticated connectivity. Remote file authorization remains a proposal for security review.
 
 ## Context
 

@@ -1,6 +1,14 @@
 # Threat model
 
-**Status — design for review.** The application has a transactional metadata index and Windows and Android scanners. The diagnostic controls below are implemented. Pairing, data access and transfer controls describe work required for v0.1.0. The message formats and identity rules are in the [peer protocol](PROTOCOL.md).
+**Status — design for review.** The application has a transactional metadata index and Windows and Android scanners. The shell implements pairing and connectivity checks. Remote data access and transfer controls describe future work. The message formats and identity rules are in the [peer protocol](PROTOCOL.md).
+
+## Production pairing boundary
+
+[ADR 0008](adr/0008-production-pairing.md) covers custody, validation and recovery. A public offer is unauthenticated. A spoofed discovery source or typed address may receive the public key and certificate. A passive observer of the directed exchange or an active TLS client probing the listener when pins are admitted can correlate the stable installation across networks. Discovery itself contains no such value. A malicious source can replace, drop, flood or replay offers. Those actions can disrupt pairing. They cannot supply an independent comparison or a current TLS proof. Users must read each full fingerprint on the opposite physical device. Comparing two copies from a single source, or blindly checking the box, defeats this boundary.
+
+An approved pending pin allows only an exact, time-limited pairing exchange. Each connection authenticates possession and is bound to the admission object at handshake start. Current policy is checked again before processing each message. A public key with a changed certificate requires fresh approval. Expiration and local clocks matter. Even a trusted peer gets no filename, count, grant, query, locator, permission or content endpoint. Timers, source filters and caps mitigate resource exhaustion. They cannot guarantee availability on a hostile LAN. A selected /24 is an address restriction and cannot prove interface isolation or detect every network change.
+
+A local withdrawal immediately removes authority in the running process, interrupts active and negotiating sockets and fences concurrent work. The private SQLite commit is the durable point. A crash before commit can leave trust active on restart. Networking starts off so the owner can check and repeat the withdrawal. An earlier queued response, observed certificate or remote record cannot be retracted. Trust records are sensitive plaintext in private SQLite, subject to OS access, profile roaming, storage rollback, journal retention and compromise. The signing scalar is exportable during use. No secure erasure or hardware-backed signing guarantee exists. Retain the existing private-directory and backup exclusions.
 
 ## Diagnostic boundary
 

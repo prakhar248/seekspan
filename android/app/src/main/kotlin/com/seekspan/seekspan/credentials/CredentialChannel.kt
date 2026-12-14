@@ -84,10 +84,30 @@ internal class ProtectedRecord(context: Context, scope: String) {
     }
 }
 
+internal class DiscoveryLock {
+    private var lock: WifiManager.MulticastLock? = null
+    val held get() = lock?.isHeld == true
+
+    // Serialized on the channel's bounded worker, including engine detach.
+    fun acquire(context: Context) {
+        check(lock == null)
+        val wifi = checkNotNull(context.getSystemService(WifiManager::class.java))
+        val next = wifi.createMulticastLock("seekspan-mdns")
+        next.setReferenceCounted(false)
+        next.acquire()
+        lock = next
+    }
+
+    fun release() {
+        lock?.let { if (it.isHeld) it.release() }
+        lock = null
+    }
+}
+
 internal class CredentialChannel : FlutterPlugin {
     private lateinit var channel: MethodChannel
     private val worker = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue(4))
-    private var multicast: WifiManager.MulticastLock? = null
+    private val multicast = DiscoveryLock()
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         val context = binding.applicationContext
@@ -95,7 +115,7 @@ internal class CredentialChannel : FlutterPlugin {
             context.packageName == "com.seekspan.peerlab.fixture"
         channel = MethodChannel(binding.binaryMessenger, "com.seekspan.seekspan/credentials.v1")
         channel.setMethodCallHandler { call, result ->
-            if (call.method != "installation" && !fixture) {
+            if (call.method !in setOf("installation", "acquire", "release") && !fixture) {
                 result.notImplemented()
                 return@setMethodCallHandler
             }
@@ -110,16 +130,11 @@ internal class CredentialChannel : FlutterPlugin {
                                 record?.fill(0)
                             }
                             "acquire" -> {
-                                check(multicast == null)
-                                val wifi = context.getSystemService(WifiManager::class.java)
-                                val lock = checkNotNull(wifi).createMulticastLock("seekspan-mdns")
-                                lock.setReferenceCounted(false)
-                                lock.acquire()
-                                multicast = lock
+                                multicast.acquire(context)
                                 result.success(null)
                             }
                             "release" -> {
-                                releaseMulticast()
+                                multicast.release()
                                 result.success(null)
                             }
                             else -> result.notImplemented()
@@ -136,15 +151,10 @@ internal class CredentialChannel : FlutterPlugin {
         }
     }
 
-    private fun releaseMulticast() {
-        multicast?.let { if (it.isHeld) it.release() }
-        multicast = null
-    }
-
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
         worker.queue.clear()
-        worker.execute { releaseMulticast() }
+        worker.execute { multicast.release() }
         worker.shutdown()
     }
 }

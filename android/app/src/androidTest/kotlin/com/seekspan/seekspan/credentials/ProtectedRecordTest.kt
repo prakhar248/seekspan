@@ -80,6 +80,22 @@ class ProtectedRecordTest {
         assertTrue(file().exists())
     }
 
+    @Test fun multicastLockReleasedAndReusable() {
+        val lock = DiscoveryLock()
+        try {
+            repeat(2) {
+                lock.acquire(context)
+                assertTrue(lock.held)
+                assertThrows(IllegalStateException::class.java) { lock.acquire(context) }
+                lock.release()
+                lock.release()
+                assertFalse(lock.held)
+            }
+        } finally {
+            lock.release()
+        }
+    }
+
     @Test fun windowsSpkiRoundTrip() {
         val bytes = Base64.decode("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEC8NtV+MCZN2EB1hvEpPxF30dNugvdiWqgUXx2Dc029jG79ccKRhGch1P/xIDfREW19R3+1i/Yk0kPFA8zTN4hg==", Base64.NO_WRAP)
         val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(bytes))

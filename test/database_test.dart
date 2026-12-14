@@ -77,13 +77,13 @@ void main() {
     },
   );
 
-  test('creates a real file with version 3 tables and indexes', () async {
+  test('creates a real file with version 4 tables and indexes', () async {
     expect(File(path).existsSync(), isFalse);
     await openDatabase();
     expect(File(path).existsSync(), isTrue);
-    expect(database.capabilities.schemaVersion, 3);
+    expect(database.capabilities.schemaVersion, 4);
     expect(await database.select('PRAGMA user_version'), [
-      {'user_version': 3},
+      {'user_version': 4},
     ]);
     expect(
       await database.select(
@@ -93,6 +93,8 @@ void main() {
         {'name': 'files'},
         {'name': 'index_runs'},
         {'name': 'indexed_roots'},
+        {'name': 'local_certificate'},
+        {'name': 'peer_trust'},
         {'name': 'staged_files'},
       ],
     );
@@ -485,7 +487,7 @@ void main() {
       final fixture = sqlite3.open(path);
       fixture.execute('CREATE TABLE marker (value TEXT)');
       fixture.execute('INSERT INTO marker VALUES (?)', ['keep']);
-      fixture.execute('PRAGMA user_version = 4');
+      fixture.execute('PRAGMA user_version = 5');
       fixture.close();
       await expectLater(
         DatabaseService.open(databasePath: path),
@@ -498,7 +500,7 @@ void main() {
         reopened.select('SELECT value FROM marker').single['value'],
         'keep',
       );
-      expect(reopened.select('PRAGMA user_version').single['user_version'], 4);
+      expect(reopened.select('PRAGMA user_version').single['user_version'], 5);
       expect(
         reopened.select('PRAGMA journal_mode').single['journal_mode'],
         'delete',

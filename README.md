@@ -2,7 +2,7 @@
 
 *Your files. All your devices. One search.*
 
-Seekspan searches filenames on **this device**. Choose folders, refresh them manually, and search their last complete indexes on Windows x64 or Android ARM64. The local index survives restart. Pairing, cross-device search, opening files and transfers remain planned. Settings applies System, Light or Dark for the current session.
+Seekspan searches filenames on **this device**. Choose folders, refresh them manually, and search their last complete indexes on Windows x64 or Android ARM64. The local index survives restart. Devices can pair and check a connection on a controlled private LAN. Cross-device search, opening files and transfers remain planned. Settings applies System, Light or Dark for the current session.
 
 ## Search a local folder
 
@@ -16,7 +16,18 @@ On Android, reopening Seekspan checks for [interrupted folder changes](docs/ARCH
 
 ## Local device identity
 
-Choose **Devices → Show fingerprint** to create or load this installation's protected P-256 key and see the full public fingerprint. The fingerprint stays local. A failed read can be retried without discarding the existing identity. No network service starts in the normal app.
+Choose **Devices → Show fingerprint** to create or load this installation's protected P-256 key. This works offline. An unreadable identity blocks networking without resetting storage. **Pairing permits only an authenticated connection check. It gives no access to files, folders, search terms or indexed metadata.**
+
+## Pair two devices
+
+1. Keep both apps visible on the same private IPv4 /24 you control. Open **Devices** on each. Turn on **Local networking** and choose this device's address. Networking starts off every launch. Hiding the app stops it. Navigation between screens is fine.
+2. On each screen select the other device's address under **Nearby · Untrusted**, or use **Enter address** with the IPv4 address and port shown on that device. Windows firewall access, if needed, should be limited to the app, private profile, selected interface and peer. Avoid Public access. [Network setup](docs/TESTING.md#production-pairing)
+3. Choose **Exchange public identities** on both within 45 seconds. This sends a public certificate to the selected address. A nearby observer could identify the installation. No secret or approval is sent in this step.
+4. On each screen compare **all 16 groups** under **Other device** to the other physical screen's **This device** fingerprint. Reject any difference. Check the comparison box and **Approve pairing** on both. Within five minutes choose **Finish pairing** on one.
+5. Check **Trusted devices** on both. Choose the current address and use **Check** on each side. A recent authenticated result lasts 15 seconds. On restart or after changing networks, enable networking and select the new address again. Only the verified certificate can satisfy the check.
+6. If confirmation was lost, retry within the same attempt. After restart or expiry, revoke any one-sided record and pair again. Use **Revoke → Revoke device** to withdraw local trust even offline. A failed write needs retry before closing. Recheck the list after interruption. The other device retains its own record until revoked there.
+
+Check both clocks on certificate errors. A renewed certificate or new key needs fresh verification. See [pairing, recovery and key custody](docs/adr/0008-production-pairing.md).
 
 A [separate diagnostic fixture](docs/TESTING.md#peer-foundation) can advertise a temporary LAN service, resolve untrusted endpoints and exchange a mutually authenticated TLS ping between two test installations. It requires explicit test certificate provisioning. It has no file access protocol. See [identity and transport decisions](docs/adr/0007-peer-identity-and-diagnostics.md).
 
@@ -61,7 +72,7 @@ The scanner library enumerates metadata for one explicitly authorized local NTFS
 | What ships in v0.1.0 and how to accept it | [MVP scope](docs/MVP.md) |
 | Planned releases through v1.0.0 | [Roadmap](docs/ROADMAP.md) |
 | Components, file access and data flows | [Architecture](docs/ARCHITECTURE.md) |
-| Diagnostic messages and proposed pairing and authorization | [Protocol](docs/PROTOCOL.md) |
+| Pairing, authenticated ping and proposed data authorization | [Protocol](docs/PROTOCOL.md) |
 | Trust boundaries, threats and residual risks | [Threat model](docs/THREAT_MODEL.md) |
 | Platform tests and benchmark methodology | [Testing](docs/TESTING.md) |
 | Reasons for the architecture choices | [Flutter](docs/adr/0001-choose-flutter.md) · [SQLite](docs/adr/0002-use-sqlite.md) · [Federated search](docs/adr/0003-federated-search.md) · [Secure peer communication](docs/adr/0004-secure-peer-communication.md) |

@@ -10,6 +10,7 @@ import 'package:pointycastle/export.dart';
 import '../credentials/credential_store.dart';
 
 part 'certificate.dart';
+part 'public_bundle.dart';
 
 enum IdentityFailure implements Exception { unavailable, invalid, closed }
 
@@ -68,11 +69,18 @@ Uint8List _generate() {
   return (key: ECPrivateKey(d, _domain), point: point);
 }
 
-Future<T> _withKey<T>(CredentialStore store, T Function(Uint8List) use) async {
+Future<T> _withKey<T>(
+  CredentialStore store,
+  T Function(Uint8List) use, {
+  Future<bool> Function()? mayCreate,
+}) async {
   Uint8List? raw;
   try {
     raw = await store.read();
     if (raw == null) {
+      if (mayCreate != null && !await mayCreate()) {
+        throw IdentityFailure.invalid;
+      }
       final candidate = await Isolate.run(_generate);
       try {
         raw = await store.installIfAbsent(candidate);
@@ -94,7 +102,8 @@ Future<T> _withKey<T>(CredentialStore store, T Function(Uint8List) use) async {
 
 /// Lazy, application-scoped public view. No network or database side effects.
 class DeviceIdentityService {
-  DeviceIdentityService(this._store);
+  DeviceIdentityService(this._store, {this.mayCreate});
+  final Future<bool> Function()? mayCreate;
   final CredentialStore _store;
   Future<PublicIdentity>? _opening;
   bool _closed = false;
@@ -109,11 +118,31 @@ class DeviceIdentityService {
       return await _withKey(
         _store,
         (bytes) => PublicIdentity.fromPoint(_decode(bytes).point),
+        mayCreate: mayCreate,
       );
     } catch (_) {
       _opening = null;
       rethrow;
     }
+  }
+
+  /// The private key is read only while enabling the network.
+  Future<PeerCertificate> openCertificate({
+    String? saved,
+    DateTime? issued,
+  }) async {
+    final expected = await initialize();
+    final result = await _withKey(
+      _store,
+      (bytes) =>
+          PeerCertificate._open(bytes, saved, issued ?? DateTime.now().toUtc()),
+      mayCreate: () async => false,
+    );
+    if (_closed || result.identity.deviceId != expected.deviceId) {
+      result.dispose();
+      throw IdentityFailure.invalid;
+    }
+    return result;
   }
 
   Future<void> close() async {

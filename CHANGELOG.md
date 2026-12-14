@@ -4,12 +4,17 @@
 
 ### Fixed
 
-- Android now records pending SAF operations before acquiring access or removing a registration. Startup and **Retry check** verify SQLite ownership before cleanup. Committed removals clear search results even when release is delayed. Missing read grants leave published metadata searchable. Schema v3 is unchanged.
+- Revocation now verifies an existing tombstone when SQLite reports no update. An ignored write keeps the peer blocked for retry.
+
+- Android now records pending SAF operations before acquiring access or removing a registration. Startup and **Retry check** verify SQLite ownership before cleanup. Committed removals clear search results even when release is delayed. Missing read grants leave published metadata searchable. The recovery change itself required no schema change.
 
 ### Added
 
-- Devices can create and show a persistent local P-256 fingerprint on demand. Windows uses current-user DPAPI and Android uses Keystore-protected internal storage. The production app remains offline and schema v3 is unchanged.
-- An isolated test harness supports transient mDNS/DNS-SD discovery, manual IPv4 endpoints and bounded HTTPS ping over mutually authenticated TLS 1.3 with explicitly provisioned synthetic certificates. Verified both directions on Windows and Android. Pairing, remote queries and transfers remain planned.
+- Production Devices pairing with directed public identity exchange, two full-fingerprint approvals, exact mutual TLS pins, connection checks, bounded reconciliation and confirmed offline revocation. Schema v4 preserves the local index and adds public certificate and peer trust tables. Pairing grants zero file or metadata access.
+- Session-only private networking with ephemeral discovery, manual addresses and cleanup on hide or shutdown. Android now declares Internet and Wi-Fi multicast permissions for the selected LAN services. No background service or new dependency.
+
+- Devices can create and show a persistent local P-256 fingerprint on demand. Windows uses current-user DPAPI and Android uses Keystore-protected internal storage. Showing the fingerprint keeps networking off.
+- An isolated test harness supports transient mDNS/DNS-SD discovery, manual IPv4 endpoints and bounded HTTPS ping over mutually authenticated TLS 1.3 with explicitly provisioned synthetic certificates. Verified both directions on Windows and Android. Synthetic provisioning remains isolated.
 
 - Production local Index and Search screens on Windows and Android. Added explicit native folder selection, automatic first indexing, progress and pre-publication cancellation, manual refresh, confirmed removal and restored folder state. Search uses debounced literal queries, folder and extension filters, lazy ranked results, keyset pagination and local history warnings.
 

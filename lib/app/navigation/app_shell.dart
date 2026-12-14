@@ -103,6 +103,7 @@ class _AppShellState extends State<AppShell> {
         openIndex: () => _select(_Destination.fileIndex.index),
       ),
       _Destination.devices => DevicesScreen(
+        controller: widget.services.devices,
         loadIdentity: widget.services.identity.initialize,
       ),
       _Destination.fileIndex => IndexScreen(controller: widget.services.index),
