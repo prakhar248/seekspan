@@ -1,6 +1,6 @@
 # Seekspan architecture
 
-**Status** — The Flutter shell, transactional SQLite indexing engine, local filename search and Windows and Android scanners are implemented. The system diagrams describe the planned v0.1.0 application.
+**Status** — The Flutter shell, transactional SQLite indexing engine, local filename search, device pairing, authenticated connectivity checks and Windows and Android scanners are implemented. The system diagrams describe the planned v0.1.0 application.
 
 ## One index per device
 
@@ -41,15 +41,15 @@ flowchart LR
     Peer <-->|"Authenticated LAN traffic"| Other
 ```
 
-The UI owns selection, consent, progress and cancellation. Dart services coordinate scans, searches and transfers. A platform adapter provides root selection, enumeration, metadata, stream access and destination creation. Kotlin or Windows C++ integrations are candidates where existing Flutter APIs fall short. The local UI uses built-in Flutter listenables. The diagnostic lab implements a small subset of peer services. The illustrated connection to the index and all transfers remain proposals.
+The UI owns selection, consent, progress and cancellation. Dart services coordinate scans, searches and transfers. A platform adapter provides root selection, enumeration, metadata, stream access and destination creation. Kotlin or Windows C++ integrations are candidates where existing Flutter APIs fall short. The local UI uses built-in Flutter listenables. The shell implements only identity, discovery, pairing and authenticated ping in the peer service. The illustrated connection to the index and all transfers remain proposals.
 
 ## Local application lifecycle
 
 `SeekspanApp` retains one initialization future across navigation, resize and theme changes. `AppServices.open` opens the database, then constructs `IndexingCoordinator.forApplication`. The worker owns migration and abandoned-run recovery before readiness. No screen repeats recovery. If initialization fails, partially constructed resources close and a path-free retry screen appears. Retry starts a new attempt without deleting the database.
 
-The coordinator owns platform checks, scanners, registration, Android claims, run transitions and all writes. The root repository reads summaries in pages of 100 on the same worker, including published counts and the last inserted run per root (schema v3 has no run timestamp, so the query uses rowid order). Startup checks registered access serially without enumeration. A persisted Android read does not prove the tree still exists. Folder labels and warnings live in one map keyed by root ID. The UI retains no locators there. Published file reads go through `LocalSearchRepository`. `IndexedFileRepository` remains the low-level metadata API. The UI needs neither direct file CRUD nor a second worker.
+The coordinator owns platform checks, scanners, registration, Android claims, run transitions and index writes. The root repository reads summaries in pages of 100 on the same worker, including published counts and the last inserted run per root (schema v3 has no run timestamp, so the query uses rowid order). Startup checks registered access serially without enumeration. A persisted Android read does not prove the tree still exists. Folder labels and warnings live in one map keyed by root ID. The UI retains no locators there. Published file reads go through `LocalSearchRepository`. `IndexedFileRepository` remains the low-level metadata API. The UI needs neither direct file CRUD nor a second worker.
 
-The two application-owned ChangeNotifiers receive operations at construction. Riverpod could manage dependency scopes and disposal in a larger graph. Here a single owner, two controllers and one explicit mutation callback make ordering and lifetime testable without a new package, generated code or changes to theme state. The screen owns only transient UI objects such as focus and scroll controllers. The shell handles F3 and Ctrl+F through Flutter keyboard events while the app route is current and unregisters the handler on disposal. No OS keyboard hook is installed. Session progress uses the coordinator's existing ValueListenable. Leaving Index detaches the view while the session keeps running.
+The application-owned ChangeNotifiers receive operations at construction. Riverpod could manage dependency scopes and disposal in a larger graph. Here a single owner, application controllers and an explicit index mutation callback make ordering and lifetime testable without a new package, generated code or changes to theme state. The screen owns only transient UI objects such as focus and scroll controllers. The shell handles F3 and Ctrl+F through Flutter keyboard events while the app route is current and unregisters the handler on disposal. No OS keyboard hook is installed. Session progress uses the coordinator's existing ValueListenable. Leaving Index detaches the view while the session keeps running.
 
 On a cooperative exit, stop controller updates and timers, dispose the coordinator (request cancellation or await publication), then close the worker. Detach and widget disposal also request idempotent cleanup. The OS may terminate the app without waiting. There is no service that resumes a scan. Startup recovers unfinished runs and reads committed metadata. A worker loss can still require reopening the app.
 
@@ -189,15 +189,15 @@ One database worker holds SQLite's exclusive connection lock for its lifetime. R
 
 ## Peer foundation
 
-The shell owns a lazy `DeviceIdentityService` through `AppServices`. Devices requests only its public view after **Show fingerprint**. Startup and index recovery never wait on identity storage. Closing the app rejects new identity initialization and waits for one already in progress. The Windows store lives under the same excluded per-app LocalAppData directory resolved by the scanner. The Android adapter uses internal no-backup storage. Neither touches SQLite. See [ADR 0007](adr/0007-peer-identity-and-diagnostics.md) for the record, concurrent writers and recovery.
+The shell owns a lazy `DeviceIdentityService` through `AppServices`. Devices requests the public view on **Show fingerprint** or initializes the identity when explicitly enabling local networking. Startup and index recovery never wait on identity storage. Closing the app rejects new identity initialization and waits for one already in progress. The Windows store lives under the same excluded per-app LocalAppData directory resolved by the scanner. The Android adapter uses internal no-backup storage. The credential stores never write key material to SQLite. A surviving public certificate or trust record prevents fresh key creation even if OS storage looks pristine. See [ADR 0007](adr/0007-peer-identity-and-diagnostics.md) for the record, concurrent writers and recovery.
 
-Only `tool/peer_lab.dart` composes the diagnostic services. It runs in debug mode with separate credentials. Each process publishes a fresh public test certificate to its private operator interface. A local operator supplies the selected interface address, other endpoint and expected DER from the other device. A process-specific command ID prevents replaying stale control files. Access to the local account and authorized USB debugging is trusted.
+The separate lab entry point composes synthetic diagnostics. It runs in debug mode with separate credentials. Each process publishes a fresh public test certificate to its private operator interface. A local operator supplies the selected interface address, other endpoint and expected DER from the other device. A process-specific command ID prevents replaying stale control files. Access to the local account and authorized USB debugging is trusted.
 
 - `DiscoveryService` starts and stops explicitly. `MdnsLink` owns a link-scoped IPv4 multicast socket and, on Android, one Wi-Fi multicast lock. Observations expire in memory and never trigger a connection. A restart discards observations and changes the label.
 - `DiagnosticTransport` binds TCP only on the selected address, filters the one provisioned source address, limits admission before TLS and verifies both certificates. An explicit ping opens a fresh connection. Discovery failure leaves the manually provisioned endpoint usable. The protocol has no database, search or file dependency.
 - Stop discovery before closing the listener, cancel pending attempts and close accepted sockets. Stop on engine detach and expire the debug session after five minutes of foreground operation. The OS can terminate a process without running cleanup. Remote leases bound stale presence.
 
-See the [implemented wire profile](PROTOCOL.md#implemented-diagnostic-profile), [threat boundaries](THREAT_MODEL.md#diagnostic-boundary) and [physical evidence](TESTING.md#peer-foundation). The following sections describe future product behavior.
+See the [implemented wire profile](PROTOCOL.md#implemented-diagnostic-profile), [threat boundaries](THREAT_MODEL.md#diagnostic-boundary) and [physical evidence](TESTING.md#peer-foundation). Distributed queries and transfers below remain future work.
 
 ## Distributed search
 
@@ -229,27 +229,36 @@ Query authorized online peers concurrently within a bounded fan-out and deadline
 
 ## Device pairing
 
+The production shell owns one `DevicesController` through `AppServices`. It loads the bounded trusted list through the same exclusive database worker as Index and Search. A corrupt trust record disables networking and preserves local search. The credential service remains lazy. Startup performs no LAN activity. Network resources live across navigation. Hiding, detaching, explicit disablement, exit, loss of the selected interface or invalid local validity stops the session. Restart always starts offline. The interface poll cannot detect a different LAN that retains the same address and interface index.
+
+[QR pairing](adr/0009-qr-pairing.md) is the recommended entry on Windows and Android. The controller owns one QR session alongside the manual exchange. QrPairing wraps the existing admission policy. QrExchange only handles public cards. QrInvitation validates bounded optical data and creates or verifies a proof over both cards and the invitation. A provisional admission is short-lived and claim-only. Successful consumption hands the original deadline and both public offers to PairingPolicy. No database or credential code depends on the onboarding method. The Android view owns CameraX and a single ZXing worker. PairingCode paints a local matrix. Neither adapter decides trust.
+
+In the manual flow the user selects a local private address, then chooses an untrusted discovery hint or types a remote address. `PublicExchange` sends only the public offer while explicitly open. `PairingPolicy` holds the verification and approval state, the current admission objects and the bounded receipt check. `PeerTransport` uses the shared TLS implementation and strict decoder. The production authentication boundary has no index, file or grant route. See [production protocol](PROTOCOL.md#production-pairing-v1) and [ADR 0008](adr/0008-production-pairing.md).
+
 ```mermaid
 sequenceDiagram
-    actor Owner as User with both devices
-    participant A as Device A
-    participant B as Device B
-    Owner->>A: Open pairing
-    Owner->>B: Open pairing
-    A-->>Owner: Show A's own full public-key fingerprint
-    B-->>Owner: Show B's own full public-key fingerprint
-    Owner->>A: Enter or scan and approve B's fingerprint
-    Owner->>B: Enter or scan and approve A's fingerprint
-    A->>B: Start mutual TLS at the candidate endpoint using pending pins
-    B-->>A: Complete handshake only if both keys match
-    A->>B: Request pairing confirmation
-    B-->>A: Record pairing and acknowledge
-    A->>A: Record pairing after acknowledgement
-    Owner->>B: Choose roots and operations to share with A
-    A->>B: Open fresh pinned mutual TLS data connection
+    actor Owner
+    participant A as Origin
+    participant B as Responder
+    Owner->>A: Select peer and exchange public identities
+    Owner->>B: Select peer and exchange public identities
+    A-->>B: Public bundle and random A attempt
+    B-->>A: Public bundle and random B attempt
+    Owner->>A: Compare B's full fingerprint and approve
+    Owner->>B: Compare A's full fingerprint and approve
+    A->>B: Fresh pinned mTLS, confirm both IDs and attempts
+    B->>B: Commit locally once
+    B-->>A: Authenticated, correlated receipt
+    A->>A: Recheck live attempt and commit locally
+    A->>B: Fresh trusted mTLS ping
+    B-->>A: Authorized pong
 ```
 
-mDNS/DNS-SD and a manual address supply candidate endpoints. Neither grants trust. Users obtain each peer's full public-key fingerprint out of band and approve it on the other device before the pairing handshake. The restricted TLS exchange requires the keys matching those pending pins and accepts only pairing confirmation. Unused pending approvals expire. New data connections require mutually authenticated TLS with the expected trusted pin and a live check of that peer's grants. Revocation removes trust and grants locally, closes active sessions and cancels outstanding operations. A replacement device key requires fresh verification. [Proposed protocol](PROTOCOL.md) · [Threat model](THREAT_MODEL.md)
+### Schema v4
+
+One migration adds two strict tables without modifying the v3 publication and search tables. `local_certificate` is a singleton containing the validated public leaf bundle. `peer_trust` has the remote device ID as its primary key, the unique validated bundle (including SPKI, DER leaf, protocol and both fingerprints), local device ID, unique local and corresponding remote attempt IDs, UTC pairing time and nullable UTC revocation time in milliseconds. The attempt IDs are correlation values with no bearer authority. The conditional upsert permits a fresh pairing over a tombstone and refuses to overwrite a live row. There is one row per ever-paired key, no history of abandoned sessions. Addresses, display names, last-seen observations and private keys are absent. A successful authorized ping gives a 15-second recent-authentication indicator in memory. A trusted row alone never indicates reachability.
+
+`PeerRegistry` owns these writes. The UI requests high-level actions. A live row is usable only for the matching local identity and valid peer profile. The process immediately blocks on revocation and retries a failed durable withdrawal. An application restart reads committed state. The worker retains its existing version checks and migration transaction. Both tables inherit the existing Android backup exclusions and Windows private-directory protection. Windows profile policy and local disk confidentiality remain important.
 
 ## File transfer
 

@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import '../../core/database/database_service.dart';
 import '../../core/security/credentials/platform_store.dart';
 import '../../core/security/identity/identity.dart';
+import '../../features/devices/application/devices_controller.dart';
+import '../../features/devices/data/peer_registry.dart';
 import '../../features/indexing/application/indexing_coordinator.dart';
 import '../../features/indexing/application/indexing_session.dart';
 import '../../features/indexing/data/index_run_repository.dart';
@@ -14,8 +16,16 @@ import '../../features/search/data/local_search_repository.dart';
 import '../../features/search/presentation/filename_search_controller.dart';
 
 class AppServices {
-  AppServices(this.index, this.search, this._shutdown);
-  final identity = DeviceIdentityService(const PlatformStore());
+  AppServices(this.index, this.search, this._shutdown, {PeerRegistry? registry})
+    : identity = DeviceIdentityService(
+        const PlatformStore(),
+        mayCreate: registry?.mayCreateIdentity,
+      ) {
+    if (registry != null) _devices = DevicesController(registry, identity);
+  }
+  DevicesController? _devices;
+  DevicesController? get devices => _devices;
+  final DeviceIdentityService identity;
   final IndexController index;
   final FilenameSearchController search;
   final Future<void> Function() _shutdown;
@@ -95,13 +105,15 @@ class AppServices {
         read: (id) async => check((await roots.summaries(onlyId: id)).single),
         changed: search.indexChanged,
       );
-      return AppServices(index, search, () async {
+      final services = AppServices(index, search, () async {
         try {
           await engine.dispose();
         } finally {
           await db.close();
         }
-      });
+      }, registry: PeerRegistry(db));
+      await services.devices!.initialize();
+      return services;
     } catch (_) {
       try {
         await coordinator?.dispose();
@@ -116,7 +128,11 @@ class AppServices {
   Future<void> _close() async {
     search.dispose();
     index.dispose();
-    await identity.close();
-    await _shutdown();
+    try {
+      await devices?.close();
+    } finally {
+      await identity.close();
+      await _shutdown();
+    }
   }
 }

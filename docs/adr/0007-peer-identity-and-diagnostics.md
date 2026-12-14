@@ -1,6 +1,6 @@
 # ADR 0007 — Installation identity and controlled peer diagnostics
 
-**Status** — Accepted for the local identity and isolated diagnostics. [ADR 0004](0004-secure-peer-communication.md) remains a pairing proposal. [Device evidence and reproduction](../TESTING.md#peer-foundation) cover Windows x64 and Android ARM64.
+**Status** — Accepted for the local identity and isolated diagnostics. [ADR 0008](0008-production-pairing.md) supersedes the original production restrictions below and keeps the fixture separate. [ADR 0004](0004-secure-peer-communication.md) remains a pairing proposal. [Device evidence and reproduction](../TESTING.md#peer-foundation) cover Windows x64 and Android ARM64.
 
 ## Decision
 

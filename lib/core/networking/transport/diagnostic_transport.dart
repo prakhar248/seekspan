@@ -6,6 +6,8 @@ import '../../security/identity/identity.dart';
 import '../endpoint.dart';
 import '../protocol/diagnostic_http.dart';
 
+part 'peer_transport.dart';
+
 enum TransportFailure implements Exception {
   closed,
   busy,
@@ -136,44 +138,12 @@ class DiagnosticTransport {
     }
   }
 
-  Future<RawSecureSocket> _authenticate(_Connection c) async {
-    final context = SecurityContext(withTrustedRoots: false)
-      ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_3
-      ..setTrustedCertificatesBytes(pemBytes('CERTIFICATE', _pin));
-    _certificate.install(context);
-    final handshake = c.server
-        ? RawSecureSocket.secureServer(
-            c.raw!,
-            context,
-            requestClientCertificate: true,
-            requireClientCertificate: true,
-          )
-        : RawSecureSocket.secure(
-            c.raw!,
-            host: DiagnosticCertificate.host,
-            context: context,
-          );
-    final socket = await c.bound(handshake, deadline);
-    c.secure = socket;
-    final cert = socket.peerCertificate;
-    final now = DateTime.now();
-    if (c.cancelled ||
-        cert == null ||
-        now.isBefore(cert.startValidity) ||
-        !now.isBefore(cert.endValidity) ||
-        !_equal(cert.der, _pin)) {
-      throw TransportFailure.authentication;
-    }
-    return socket;
-  }
-
-  static bool _equal(Uint8List a, Uint8List b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
+  Future<RawSecureSocket> _authenticate(_Connection c) => c.authenticate(
+    [_pin],
+    _certificate.install,
+    DiagnosticCertificate.host,
+    deadline,
+  );
 
   // Each write fits in one empty TLS plaintext buffer. Fail on a short
   // write instead of accumulating pending writes behind a stalled reader.
@@ -243,6 +213,41 @@ class _Connection {
   final _stop = Completer<void>();
   bool get cancelled => _stop.isCompleted;
 
+  Future<RawSecureSocket> authenticate(
+    List<Uint8List> pins,
+    void Function(SecurityContext) install,
+    String host,
+    Duration deadline,
+  ) async {
+    final c = this;
+    final context = SecurityContext(withTrustedRoots: false)
+      ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_3;
+    for (final pin in pins) {
+      context.setTrustedCertificatesBytes(pemBytes('CERTIFICATE', pin));
+    }
+    install(context);
+    final handshake = c.server
+        ? RawSecureSocket.secureServer(
+            c.raw!,
+            context,
+            requestClientCertificate: true,
+            requireClientCertificate: true,
+          )
+        : RawSecureSocket.secure(c.raw!, host: host, context: context);
+    final socket = await c.bound(handshake, deadline);
+    c.secure = socket;
+    final cert = socket.peerCertificate;
+    final now = DateTime.now();
+    if (c.cancelled ||
+        cert == null ||
+        now.isBefore(cert.startValidity) ||
+        !now.isBefore(cert.endValidity) ||
+        !pins.any((pin) => _equal(cert.der, pin))) {
+      throw TransportFailure.authentication;
+    }
+    return socket;
+  }
+
   Future<void> connect(LanEndpoint local, LanEndpoint remote) async {
     final pending = await RawSocket.startConnect(
       remote.address,
@@ -276,4 +281,12 @@ class _Connection {
     cancel();
     done.complete();
   }
+}
+
+bool _equal(Uint8List a, Uint8List b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }

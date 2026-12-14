@@ -68,3 +68,20 @@ const createFilenameSearch = '''
 ALTER TABLE files ADD COLUMN folded TEXT GENERATED ALWAYS AS (lower(name)) VIRTUAL;
 CREATE INDEX files_by_search_name ON files(folded, id, root_id, extension);
 ''';
+
+// Public data only. A revoked row is a tombstone, never a candidate pin.
+const createPeerTrust = '''
+CREATE TABLE local_certificate (
+  singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+  bundle TEXT NOT NULL CHECK(length(bundle) BETWEEN 1 AND 1300)
+) STRICT;
+CREATE TABLE peer_trust (
+  device_id TEXT PRIMARY KEY CHECK(length(device_id)=64 AND device_id NOT GLOB '*[^0-9a-f]*'),
+  bundle TEXT NOT NULL UNIQUE CHECK(length(bundle) BETWEEN 1 AND 1300),
+  local_id TEXT NOT NULL CHECK(length(local_id)=64 AND local_id<>device_id),
+  local_attempt TEXT NOT NULL UNIQUE CHECK(length(local_attempt)=36),
+  remote_attempt TEXT NOT NULL CHECK(length(remote_attempt)=36 AND local_attempt<>remote_attempt),
+  paired_at INTEGER NOT NULL,
+  revoked_at INTEGER
+) STRICT;
+''';

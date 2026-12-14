@@ -1,6 +1,6 @@
 # Peer protocol v1
 
-**Status** — Only the following diagnostic profile is implemented. Production pairing, grants, query and retrieval messages are proposals for v0.1.0.
+**Status** — Production pairing and authenticated ping are implemented. The isolated lab retains a different certificate profile. Grants, remote search and retrieval remain proposals.
 
 ## Implemented diagnostic profile
 
@@ -42,25 +42,61 @@ Authenticated invalid requests return 400 `invalid_request`, excessive length re
 
 Allow four inbound connections including handshakes, a requested TCP backlog of four and two outbound attempts per transport. Reject overflow immediately. Allow three seconds separately for TCP connect, TLS and the whole exchange including idle time. Limit each direction to 1,024 header bytes and 256 body bytes before decoding. A normal exchange needs less than 256 bytes total per direction. Small absolute budgets limit slow peers and avoid accumulating work behind them. Close on completion, timeout, short write or shutdown, retaining the underlying TCP handle during TLS. No retry loop or file route exists.
 
-## Proposed production protocol
+## Production pairing v1
 
-The remaining sections describe future work. The diagnostic certificate exchange cannot enroll a production device.
+Use the same selected private IPv4 /24 policy and [discovery profile](#discovery-on-the-wire). Bind the service on TCP 47281. The manual path asks both owners to choose the other endpoint. The [QR alternative](#qr-bootstrap-v1) selects the endpoint optically. A manual address uses the same filters. Discovery version 1 signals a possible peer only. This profile uses a different TLS name and certificate from the lab. No lab control files are accepted. [Design and recovery](adr/0008-production-pairing.md)
 
-## Discovery and versioning
+### Public offer
 
-After explicit user enablement, advertise a candidate LAN service of type `_seekspan._tcp.local.` using mDNS/DNS-SD. Use a temporary instance label, an address and port, and a TXT hint `v=1`. Keep device fingerprints, user names, root names, filenames and queries out of advertisements. A user can enter a reachable LAN IP and port when multicast is unavailable. Both paths enter the same authentication flow. [DNS-Based Service Discovery](https://www.rfc-editor.org/rfc/rfc6763)
+On **Exchange public identities**, generate a random UUIDv4 using Random.secure and bind UDP to the selected local IPv4 address and service port for up to 45 seconds. Send one directed public offer per second and one final copy on successful import. The other party must start the same operation independently. Accept at most eight datagrams per second, only the selected source address and port and at most 1,337 bytes. The first candidate consumes the exchange. Loss can require restarting both sides.
 
-Use HTTPS with a reviewed TLS 1.3 implementation. The major version is the first path segment, such as `/v1/search`. An authenticated peer that cannot serve that major version returns `unsupported_version`. Reject unknown routes, unsupported content types and malformed required fields. Ignore unknown optional response fields within v1. Changing the interpretation of an existing field or relaxing a security requirement requires review and a new major version if incompatible.
+The offer contains a 36-character lowercase UUID, LF and a canonical ASCII JSON object up to 1,300 bytes. No whitespace, duplicates, extra fields, display names or secrets. Keys in order are `version` (1), `spki` (base64 DER), `deviceId` (64 lowercase hex digits), `protocol` (1), `issued` (integer UTC epoch seconds), `serial`, `r`, `s` (minimal positive lowercase hex strings), `certificate` (base64 DER) and `certificateId` (64 lowercase hex digits). The two hashes cover SPKI and certificate respectively. The random serial and ECDSA signature components are public X.509 values. Exact re-encoding validates the entire object. Bounds keep each message within an ordinary Ethernet MTU including UDP and IPv4 overhead.
 
-## Identity, pairing and access
+Require uncompressed P-256 SPKI, ECDSA with SHA-256 and the production v3 self-signed leaf with subject and issuer CN `Seekspan peer v1`, critical empty BasicConstraints (CA=false), client/server EKU, no optional KeyUsage and DNS SAN `peer.seekspan.invalid`. Validity runs from issue minus five minutes to issue plus 730 days, exclusive at the end. Reconstruct and compare the complete DER, verify the self-signature, confirm both digests, enforce current validity and reject self-pairing. Check again at admission. An imported offer is public, replaceable and untrusted. Both people must verify all 16 groups of four hex digits against the opposite device's local display.
 
-Each installation generates its own asymmetric key pair using a system cryptography provider. Define `deviceId` as the 64 lowercase hexadecimal digits of SHA-256 over the DER-encoded SubjectPublicKeyInfo of its identity key. Use the same key for TLS client and server authentication. Display names and addresses can change. Only the authenticated public key binds messages to an identity. [SubjectPublicKeyInfo in RFC 5280](https://www.rfc-editor.org/rfc/rfc5280#section-4.1)
+### Authenticated decisions
 
-1. Both users open pairing locally. Each device obtains and verifies the other device's **full** fingerprint from the other physical screen, by scanning a QR code or comparing all digits manually. Record the expected remote key in a short-lived, one-use pending entry. Display the peer and require approval on each device. A mismatch or timeout clears pending state.
-2. With those pending pins, establish a fresh mutually authenticated TLS connection for pairing. Each endpoint verifies proof of possession and the expected pin during the handshake. At handshake admission, bind that connection to its exact local attempt instance. A new attempt always receives a new instance, even for the same key. Keep one pending attempt locally and restrict the connection to `POST /v1/pair/confirm` with an empty JSON object.
-3. On confirmation, the responder checks that the connection's bound attempt is still current, unexpired and locally approved. In one atomic operation, consume that exact attempt once and record its trusted pin. Only that successful operation may return `200 {}`. On receiving the acknowledgement, the initiator applies the same atomic check and update to its own bound attempt. Expiry, cancellation, restart, revocation, replacement or consumption invalidates the instance and closes its bound connections. On success, the responder may finish writing the acknowledgement on the consumed connection before closing it. Discard competing confirmations and queued callbacks for invalid instances. A lost acknowledgement can leave a one-sided pairing. A fresh mutual pairing repairs it. Pairing alone grants zero roots.
-4. Open a **new** data connection under mutual TLS. Each side requires a current trusted pin. The serving device separately checks peer-specific root grants for search and retrieval. Check current authorization on each request, including reused connections. Disable TLS early data and initially require a full handshake on new connections. Use audited TLS and certificate processing, with explicit validation for this pinned identity model.
-5. On revocation, remove or invalidate the local pin and its grants, clear any pending pairing, close existing sessions and cancel outstanding work for that peer. Ignore old approvals arriving after revocation. A replacement key creates a new device identity and requires pairing again.
+Use a fresh TLS 1.3 context on each TCP connection. The client trusts only its expected leaf, verifying the fixed production SAN. The server requests and **requires** client certificates with the currently admitted leaves only. Both sides check the actual peer DER, validity and the live admission instance before HTTP processing. An approved pending leaf is restricted to the chosen source IP and pairing messages. A trusted leaf can move between permitted IPs. A pre-commit socket never gains ping privileges.
+
+Reuse the canonical one-message [HTTP framing](#authenticated-https) with Host `peer.seekspan.invalid`, a new correlated request UUID and the same 1,024-byte header and 256-byte body bounds except for the bounded QR claim below. The production routes are strictly limited to the following.
+
+| Request | Body and response |
+| --- | --- |
+| `POST /v1/pair` | Compact JSON array of five strings in fixed order. Action, sender device ID, receiver device ID, sender attempt UUID and receiver attempt UUID. Request actions are `confirm` and `reject`. The 200 reply preserves the four identifiers in the original order and substitutes `committed` or `rejected`. The decoder also recognizes `pending` as a non-success. Manual pairing admits no candidate pin before approval. QR bootstrap has a distinct claim-only admission. |
+| `POST /v1/ping` | Same exact ping and pong as the lab. Both sides need an active trusted admission. No identity, index information, permissions, file data or counts appear in the body. |
+
+Close on any authentication, framing, scope, authorization or timeout failure. No redirects or unprotected HTTP. An approved negative decision can close the connection before a reply is delivered. Rejection before verification stays local. Treat connection loss as inconclusive.
+
+### QR bootstrap v1
+
+[Sequence and rationale](adr/0009-qr-pairing.md). No extra listening port. Both users enable the selected interface. The canonical printable ASCII JSON array below has nine fields, no whitespace, fixed order and at most 400 bytes. Placeholders describe values.
+
+```text
+["seekspan-pair",1,hostLabel,"ipv4:47281",hostKeyHash,hostLeafHash,sessionId,expiresMs,token]
+```
+
+Use unpadded canonical base64url for label bytes, token and proof. Labels contain at most 48 UTF-8 bytes of Unicode letters, marks, numbers, ASCII spaces and `._()-`. Require a letter or number and no leading or trailing space. Invalid local labels fall back to the platform. Hashes use 64 lowercase hexadecimal SHA-256 digits covering the canonical SPKI and complete leaf DER. Use independent Random.secure UUIDv4s for the public session and each attempt and 32 independent secure random bytes for the token. Expiry is integer UTC Unix milliseconds. Android requires a positive remaining lifetime at most 300 seconds. The address must be canonical, distinct, private, within the selected /24 and on port 47281. Reject invalid input before dialing. No discovery fallback or redirection.
+
+1. Windows opens the selected UDP socket while displaying the invitation. Android sends `Q1 LF sessionId LF phoneAttempt LF phoneBundle` to that endpoint. The reply is `R1 LF hostAttempt LF phoneAttempt LF hostBundle`. LF stands for one line feed, without spaces. At most 1,377 bytes per message. Use the public offer validation above. Android requires the expected address, port and echoed UUID. It retries once per second for six seconds. No optical token, MAC, decision or device label appears here.
+2. Allow eight reads per second and one bundle validation at a time. Windows permits at most 16 correctly addressed proposals per invitation, two provisional candidates for 12 seconds each, one per source address or identity, and four failed well-formed proof attempts. Retries for an identical candidate reuse the host attempt UUID. A trusted key cannot replace its pin. The same production TLS and connection limits apply to provisional admissions. A provisional leaf cannot ping, approve, reject or confirm.
+3. Android requires both scanned hashes on the validated Windows bundle before TLS. After mutual TLS and exact DER validation, construct the proof with Pointy Castle HMAC-SHA256, keyed by the optical token. Input is canonical ASCII JSON `["claim","seekspan-pair",1,hostLabel,"ipv4:47281",hostKeyHash,hostLeafHash,sessionId,expiresMs,phoneKeyHash,phoneLeafHash,phoneAttempt,hostAttempt,phoneLabel]`. Fields reuse the optical encoding. This binds the invitation, both exact identities and both fresh attempts at application level. TLS provides channel integrity. No TLS exporter is assumed.
+4. Send `["claim",phoneKeyHash,hostKeyHash,phoneAttempt,hostAttempt,proof,phoneLabel]` on the existing protected `/v1/pair` route. Only production pairing requests have the higher 384-byte framing limit. Other canonical messages retain their existing sizes. Windows validates the current pin, attempt IDs, deadline and proof, then consumes synchronously. The five-field reply uses `claimed` or `rejected`, preserving identifiers and request UUID. It never echoes a proof or label.
+5. Created → active → claimed → verifying → approved → confirming → committing → paired. The claim clears the token and provisional pins before opening verification. Expired, cancelled, rejected and failed attempts need a fresh code. Refresh replaces the prior session, even during startup. A missing claim reply may leave Windows verifying. Cancel there before starting again. Only unresolved final confirmation can retry the same approved attempt.
+6. Keep the earlier of the wall and elapsed deadlines, including approval time. Windows samples elapsed time before issuance and caps the lifetime at five minutes independently of the scanner clock. Once either deadline has been observed to expire, changing the wall clock cannot revive that session. Android initiates final confirmation and Windows is the responder. Apply the existing local commit, bounded receipt recovery and revocation rules. Store only the normal trusted peer and its two confirmation UUIDs. The separate QR session ID, endpoint, labels, token and proof have no storage fields.
+
+### Manual state transitions
+
+1. Off → selected interface → explicitly selected address → public exchange → verification pending. Advertisements never make this transition on their own. Only one exchange or verification attempt at a time.
+2. Compare all groups, explicitly approve on each device and choose **Finish pairing** on one. Each side has an independent, five-minute monotonic attempt lifetime starting on import. The listener pins only approved candidates. A mismatched pair of attempt IDs cannot commit. Cancellation, rejection and expiry remove pending state and interrupt sockets. A restart discards all pending state.
+3. The responder validates both identities and attempts against this connection, closes cancellation, submits one conditional SQLite write and acknowledges only a successful local commit. The initiator repeats its own live checks after a matching acknowledgement and then commits. Simultaneous confirms converge on a single write per installation. Only a fresh connection admits a new trusted role.
+4. A missing reply leaves an unresolved origin. Retry with the same attempt IDs and a fresh request UUID. A committed responder can repeat its acknowledgement for that exact receipt for five minutes from commit, including after restart. A receipt cannot create or reinstate trust. After timeout or restart without the pending attempt, inspect both lists, revoke any surviving one-sided record and start again.
+5. Local revocation immediately fences the peer, closes active connections and writes a durable tombstone. A failed or silently ignored write leaves a retryable local block. A retry that changes no row must verify the existing tombstone before reporting success. No remote notification or acknowledgement is required. [Failure matrix](adr/0008-production-pairing.md#local-commit-and-recovery)
+
+Admission allows four inbound connections including pending handshakes, up to twelve admitted starts per second and two outbound slots. The UI runs one exchange or check at a time with a one-second retry floor. The three-second TCP, TLS and application deadlines are independent. Up to 16 active trusted peers bound the server context. No pending attempts are persisted.
+
+## Proposed data protocol
+
+Only the following sections describe future access to data. Each operation will need a separate current root grant and a new authenticated channel. Pairing alone grants zero roots.
 
 ## Requests and replies
 
@@ -128,4 +164,4 @@ Reject authentication failures at the transport boundary. No application error b
 
 ## Decisions to validate
 
-Exercise both client/server role permutations on Windows and Android before stabilizing v1. Review platform-backed TLS key use, double-sided out-of-band approval and interrupted pairing, untrusted discovery input limits, Unicode fixtures, binary framing, midstream revocation, unknown-size SAF reads and provider publication failures. Select the service type, numerical limits and library bindings after those tests. The architecture, risks and planned tests are recorded in [Architecture](ARCHITECTURE.md), [Threat model](THREAT_MODEL.md) and [Testing](TESTING.md).
+Repeat both client and server roles in the signed release configuration before stabilizing v1. Review platform-backed TLS key use, double-sided out-of-band approval and interrupted pairing, untrusted discovery input limits, Unicode fixtures, binary framing, midstream revocation, unknown-size SAF reads and provider publication failures. Select the service type, numerical limits and library bindings after those tests. The architecture, risks and planned tests are recorded in [Architecture](ARCHITECTURE.md), [Threat model](THREAT_MODEL.md) and [Testing](TESTING.md).

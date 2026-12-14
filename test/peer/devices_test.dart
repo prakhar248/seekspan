@@ -40,7 +40,7 @@ void main() {
     final id = PublicIdentity.fromPoint(base64.decode(spki).sublist(26));
     pending.complete(id);
     await tester.pumpAndSettle();
-    expect(find.text(id.deviceId), findsOneWidget);
+    expect(find.text(groupedFingerprint(id.deviceId)), findsOneWidget);
     expect(find.text('No paired devices'), findsOneWidget);
   });
 
