@@ -11,7 +11,9 @@ import '../../../core/networking/transport/diagnostic_transport.dart';
 import '../../../core/security/credentials/platform_store.dart';
 import '../../../core/security/identity/identity.dart';
 import '../data/peer_registry.dart';
+import '../../../core/networking/protocol/qr_invitation.dart';
 import 'pairing_policy.dart';
+import 'qr_pairing.dart';
 
 class DevicesController extends ChangeNotifier {
   DevicesController(
@@ -33,11 +35,13 @@ class DevicesController extends ChangeNotifier {
       () => _transport?.invalidate(),
       elapsed: elapsed,
     );
+    qr = QrPairing(policy, elapsed: elapsed);
   }
   final PeerRegistry _registry;
   final DeviceIdentityService _identity;
   final DiscoveryService discovery;
   late final PairingPolicy policy;
+  late final QrPairing qr;
   PeerCertificate? _certificate;
   PeerTransport? _transport;
   PublicExchange? _exchange;
@@ -55,8 +59,8 @@ class DevicesController extends ChangeNotifier {
   bool get enabled => local != null && !changing;
   bool get changing => _starting != null || _stopping != null;
   bool get exchanging => _exchange != null;
-  bool get busy => _request || exchanging || policy.saving;
-  static const port = 47281;
+  bool get busy => _request || exchanging || qr.active || policy.saving;
+  static const port = QrInvitation.port;
 
   Future<void> initialize() async {
     try {
@@ -114,7 +118,7 @@ class DevicesController extends ChangeNotifier {
     }
     _certificate = cert;
     policy.activate(cert.bundle);
-    final transport = _transport = PeerTransport(endpoint, cert, policy, () {
+    final transport = _transport = PeerTransport(endpoint, cert, qr, () {
       if (generation != _generation) return;
       issue = PeerIssue.networkLost;
       unawaited(disable());
@@ -128,6 +132,7 @@ class DevicesController extends ChangeNotifier {
     }
     if (generation != _generation) return;
     _refresh = Timer.periodic(const Duration(seconds: 1), (_) {
+      qr.expire();
       policy.expire();
       _notify();
     });
@@ -144,6 +149,7 @@ class DevicesController extends ChangeNotifier {
     _exchange = null;
     _request = false;
     checking = null;
+    qr.cancel();
     policy.deactivate();
     final transport = _transport;
     _transport = null;
@@ -187,6 +193,28 @@ class DevicesController extends ChangeNotifier {
     }
   }
 
+  Future<void> presentQr() async {
+    if (!enabled || _closed || exchanging || _request) return;
+    issue = null;
+    try {
+      await qr.present(Platform.localHostname, _transport!, publicIdentity!);
+    } catch (_) {
+      issue = PeerIssue.unavailable;
+      _notify();
+    }
+  }
+
+  Future<void> scanQr(String text, String model) async {
+    if (!enabled || _closed || busy) return;
+    issue = null;
+    await qr.scan(text, model, _transport!, publicIdentity!);
+  }
+
+  void leaveQr() {
+    qr.cancel();
+    if (policy.attempt?.window != null) policy.cancel();
+  }
+
   Future<void> exchange(LanEndpoint remote) => _run(() async {
     if (policy.attempt != null || !local!.permits(remote.address)) {
       throw PeerIssue.scope;
@@ -220,6 +248,7 @@ class DevicesController extends ChangeNotifier {
 
   void cancel({bool reject = false}) {
     issue = null;
+    qr.cancel();
     final a = policy.attempt;
     final transport = _transport;
     if (exchanging) {
@@ -252,6 +281,7 @@ class DevicesController extends ChangeNotifier {
 
   Future<void> revoke(String id) async {
     issue = null;
+    qr.cancel();
     _exchange?.close();
     _exchange = null;
     try {

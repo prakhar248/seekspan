@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../../security/identity/identity.dart';
+import 'qr_fields.dart';
 
 enum ProtocolFailure implements Exception { invalid, limit, version }
 
@@ -38,6 +39,8 @@ class DiagnosticHttp {
 
   static const maxHeaders = 1024;
   static const maxBody = 256;
+  static const maxClaim = 384;
+  int get _limit => production && _expected == null ? maxClaim : maxBody;
   static const _ping = '{"type":"ping"}';
   static const _pong = '{"type":"pong"}';
   static final uuid = RegExp(
@@ -103,7 +106,7 @@ class DiagnosticHttp {
   }
 
   bool add(Uint8List chunk) {
-    if (_bytes.length + chunk.length > maxHeaders + maxBody) {
+    if (_bytes.length + chunk.length > maxHeaders + _limit) {
       throw ProtocolFailure.limit;
     }
     final start = max(3, _bytes.length);
@@ -176,14 +179,22 @@ class DiagnosticHttp {
     if (!RegExp(r'^[1-9][0-9]*$').hasMatch(count)) {
       throw ProtocolFailure.invalid;
     }
-    if (count.length > 3 || int.parse(count) > maxBody) {
+    if (count.length > 3 || int.parse(count) > (pair ? _limit : maxBody)) {
       throw ProtocolFailure.limit;
     }
     _length = int.parse(count);
   }
 }
 
-enum PairAction { confirm, reject, committed, rejected, pending }
+enum PairAction {
+  confirm,
+  reject,
+  committed,
+  rejected,
+  pending,
+  claim,
+  claimed,
+}
 
 /// The orientation stays fixed in the response, including both attempt IDs.
 final class PairMessage {
@@ -192,11 +203,21 @@ final class PairMessage {
     this.from,
     this.to,
     this.sender,
-    this.receiver,
-  );
+    this.receiver, {
+    this.proof,
+    this.name,
+  });
+  final String? proof, name;
   final PairAction action;
   final String from, to, sender, receiver;
-  String encode() => jsonEncode([action.name, from, to, sender, receiver]);
+  String encode() => jsonEncode([
+    action.name,
+    from,
+    to,
+    sender,
+    receiver,
+    if (action == PairAction.claim) ...[proof!, encodeLabel(name!)],
+  ]);
   PairMessage withAction(PairAction value) =>
       PairMessage(value, from, to, sender, receiver);
 
@@ -205,7 +226,9 @@ final class PairMessage {
       final fields = (jsonDecode(body) as List).cast<String>();
       final action = PairAction.values.byName(fields.first);
       final id = RegExp(r'^[0-9a-f]{64}$');
-      if ((action == PairAction.confirm || action == PairAction.reject) ==
+      if ((action == PairAction.confirm ||
+                  action == PairAction.reject ||
+                  action == PairAction.claim) ==
               reply ||
           !id.hasMatch(fields[1]) ||
           !id.hasMatch(fields[2]) ||
@@ -215,12 +238,16 @@ final class PairMessage {
           fields[3] == fields[4]) {
         throw ProtocolFailure.invalid;
       }
+      final claim = action == PairAction.claim;
+      if (claim) qrBytes(fields[5]);
       final message = PairMessage(
         action,
         fields[1],
         fields[2],
         fields[3],
         fields[4],
+        proof: claim ? fields[5] : null,
+        name: claim ? decodeLabel(fields[6]) : null,
       );
       if (message.encode() != body) throw ProtocolFailure.invalid;
       return message;

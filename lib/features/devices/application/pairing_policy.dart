@@ -40,13 +40,27 @@ enum PeerIssue implements Exception {
   revoked,
 }
 
+/// QR approval shares the original optical deadline through final submission.
+final class PairWindow {
+  PairWindow(this.host, this.name, this.remaining);
+  final bool host;
+  final String name;
+  final Duration Function() remaining;
+}
+
 final class PairingAttempt {
-  PairingAttempt(this.local, this.remote, this.endpoint, this.started)
-    : pin = PeerPin(remote.bundle, trusted: false);
+  PairingAttempt(
+    this.local,
+    this.remote,
+    this.endpoint,
+    this.started,
+    this.window,
+  ) : pin = PeerPin(remote.bundle, trusted: false);
   final PublicOffer local, remote;
   final PeerPin pin;
   final LanEndpoint endpoint;
   final Duration started;
+  final PairWindow? window;
   PairState _state = PairState.verifying;
   PairState get state => _state;
   PairMessage message(PairAction action) => PairMessage(
@@ -127,7 +141,12 @@ final class PairingPolicy implements PeerPolicy {
     await Future.wait(_revoking.values);
   }
 
-  void begin(PublicOffer local, PublicOffer remote, LanEndpoint endpoint) {
+  void begin(
+    PublicOffer local,
+    PublicOffer remote,
+    LanEndpoint endpoint, {
+    PairWindow? window,
+  }) {
     if (!available || saving || _attempt != null || local.bundle != _local) {
       throw PeerIssue.busy;
     }
@@ -146,7 +165,7 @@ final class PairingPolicy implements PeerPolicy {
     }
     if (_peers.length >= PeerRegistry.capacity) throw PeerIssue.full;
     outcome = null;
-    _attempt = PairingAttempt(local, remote, endpoint, _elapsed());
+    _attempt = PairingAttempt(local, remote, endpoint, _elapsed(), window);
     changed();
   }
 
@@ -154,6 +173,7 @@ final class PairingPolicy implements PeerPolicy {
       identical(a, _attempt) &&
       _local == a.local.bundle &&
       _elapsed() - a.started < lifetime &&
+      (a.window == null || a.window!.remaining() > Duration.zero) &&
       a.remote.bundle.validAt(DateTime.now()) &&
       a.local.bundle.validAt(DateTime.now()) &&
       available;
@@ -255,7 +275,9 @@ final class PairingPolicy implements PeerPolicy {
       if (!saving) cancel(PairState.rejected);
       return PairAction.rejected;
     }
-    if (message.action != PairAction.confirm) return PairAction.rejected;
+    if (message.action != PairAction.confirm || a.window?.host == false) {
+      return PairAction.rejected;
+    }
     await _commit(a);
     if (outcome != PairState.paired) throw PeerIssue.storage;
     return PairAction.committed;
@@ -263,6 +285,7 @@ final class PairingPolicy implements PeerPolicy {
 
   Future<void> confirm(PairingAttempt a, PeerTransport transport) async {
     if (!_live(a) ||
+        a.window?.host == true ||
         ![PairState.approved, PairState.unresolved].contains(a.state)) {
       throw PeerIssue.pending;
     }

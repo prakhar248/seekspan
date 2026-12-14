@@ -2,13 +2,23 @@
 
 ## Unreleased
 
+### Pairing milestones completed
+
+- Completed secure device pairing, persistent trust and revocation, and QR pairing between Windows and Android. The security review led to the deadline, socket, camera and revocation fixes below.
+- The operator paired a Windows laptop and OnePlus Nord 4 through the isolated release apps using the phone camera. See [physical acceptance and remaining checks](docs/TESTING.md#qr-pairing).
+
 ### Fixed
+
+- Rapid QR refresh retries a briefly occupied UDP port without allowing socket sharing.
+- QR pairing caps elapsed time at issuance and keeps expired invitations invalid after clock rollback. A camera error during binding can no longer attach a preview observer after cleanup.
 
 - Revocation now verifies an existing tombstone when SQLite reports no update. An ignored write keeps the peer blocked for retry.
 
 - Android now records pending SAF operations before acquiring access or removing a registration. Startup and **Retry check** verify SQLite ownership before cleanup. Committed removals clear search results even when release is delayed. Missing read grants leave published metadata searchable. The recovery change itself required no schema change.
 
 ### Added
+
+- Windows can display a five-minute invitation. Android can scan it offline using the rear camera. Both devices still require full fingerprint verification and approval. This uses the same trust registry and connection check as manual pairing. No sharing grant or database migration is added. See [ADR 0009](docs/adr/0009-qr-pairing.md).
 
 - Production Devices pairing with directed public identity exchange, two full-fingerprint approvals, exact mutual TLS pins, connection checks, bounded reconciliation and confirmed offline revocation. Schema v4 preserves the local index and adds public certificate and peer trust tables. Pairing grants zero file or metadata access.
 - Session-only private networking with ephemeral discovery, manual addresses and cleanup on hide or shutdown. Android now declares Internet and Wi-Fi multicast permissions for the selected LAN services. No background service or new dependency.

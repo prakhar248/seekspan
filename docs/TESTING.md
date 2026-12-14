@@ -10,6 +10,29 @@ The Windows x64 milestone smoke test loaded SQLite 3.54.1 in WAL mode, passed th
 
 The packaged Android manifest and both XML resources were checked for the database, WAL, shared-memory and rollback-journal exclusions in legacy backup, cloud backup and device transfer. This check did not exercise an actual backup or transfer.
 
+## QR pairing
+
+### Physical acceptance procedure
+
+1. Use two test installations with no personal data. Build Windows x64 and Android ARM64 as below. Keep the Windows release directory together. Confirm the APK package and signature before installation. Never clear another installation to work around a signature mismatch.
+2. With either device hosting a private hotspot and the other connected to it, open **Devices** on both. Expect networking off, no camera permission prompt and no camera activity. Use **Pair a device** on the laptop and **Scan QR code** on the phone. If networking is off, select the hotspot address on its host and the assigned Wi-Fi address on its client. These must be distinct private IPv4 addresses on the same /24. Avoid Public firewall access. TCP and directed UDP 47281 must be reachable. Multicast is optional.
+3. Confirm a readable black-on-white code and countdown in both themes. Cancel and reopen. Refresh. On Android decline permission and check manual fallback. Reopen and grant camera while in use. Aim at the current code. Check torch if offered. Background the phone, return and check that networking stopped. Reopen explicitly. Check camera release on exit and after one scan.
+4. Check that both keys and peer labels are shown and approval is disabled until comparison. Reject the first request and check neither list changed. Repeat, letting a code expire for five minutes including approval time. Try a stale invitation using a controlled synthetic fixture. Never save a live code or use a gallery.
+5. Start fresh. Compare every group on both screens against the other device's **This device** key. Reject a mismatch. Check both boxes. Press **Approve pairing** on Windows, **Confirm pairing** on Android and **Finish pairing** on Android. Both should show local success. Press **Done** and use **Check** in both directions after selecting the current peer address. A missing final reply can be retried before expiry. Inspect both lists after an interruption. Revoke a one-sided record on its owner before trying again.
+6. Reopen both apps. Check offline trust, enable networking, and authenticate without another scan. Revoke on Windows, check denial on the phone, revoke there too and require a fresh pairing. Test the manual alternative. No list of filenames, remote search or retrieval should be available. Repeat without internet, on ordinary Wi-Fi and with the hotspot roles reversed where supported.
+
+### Local validation record
+
+On December 14, 2026, the final local review added tests for clock rollback during issuance, terminal expiry before cleanup, stale claims after refresh, rapid UDP rebinding, a port held by another socket and a silently ignored revocation update. Expiry tests use controlled clocks. Refresh tests exercise loopback sockets. The Android instrumentation run passed all 30 tests on the OnePlus, including a check that a closed scanner cannot attach another preview observer. Camera permission results and decoded test frames in that suite are synthetic.
+
+On a controlled Windows laptop hotspot, an isolated Flutter live widget driver used separate application storage, real Windows and Android identities, the displayed Windows QR and the physical OnePlus Nord 4 camera. The user handled camera positioning and permission. The driver compared all 16 groups in each direction from the actual widgets, operated the approval controls and checked trust and both authenticated pings. Android camera service reported connect and disconnect. The fixture exercised refresh, cancellation, restart without a rescan, withdrawal, denied reuse, manual rejection, fresh manual pairing and both ping directions. An additional authenticated partial request received zero response bytes on withdrawal. A malformed public identity was rejected. The driver and its synthetic storage are outside the shipping application.
+
+The earlier driver-assisted camera run used isolated debug builds.
+
+**Human-operated release pairing passed.** The operator confirmed successful pairing through the actual Windows laptop and OnePlus Nord 4 interfaces using the phone camera to scan the Windows QR code in the isolated release apps.
+
+**Remaining physical checks** include completely offline pairing, optical scans in both themes, camera denial and recovery, rescanning consumed, expired or refreshed codes, cancellation on each device, and human-operated release revocation, reconnection and re-pairing. The report also leaves clock changes and alternate hotspot roles unverified. Loopback tests use real TLS, temporary SQLite and an existing explicit loopback endpoint constructor. They cover substitution, expiry, claim races, failures and re-pairing. Widget tests cover both themes and simulated scanner errors. Instrumentation uses a synthetic rotated, padded luminance plane, checks permission outcomes and exercises pause and disposal. [Protocol](PROTOCOL.md#qr-bootstrap-v1) · [Decision](adr/0009-qr-pairing.md)
+
 ## Production pairing
 
 ### Release procedure

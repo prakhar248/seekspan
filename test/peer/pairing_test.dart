@@ -13,6 +13,10 @@ import 'package:seekspan/features/devices/application/devices_controller.dart';
 import 'package:seekspan/features/devices/application/pairing_policy.dart';
 import 'package:seekspan/features/devices/data/peer_registry.dart';
 
+import 'package:seekspan/core/networking/protocol/qr_invitation.dart';
+import 'package:seekspan/core/networking/qr_exchange.dart';
+import 'package:seekspan/features/devices/application/qr_pairing.dart';
+
 import 'memory_store.dart';
 
 Future<LanEndpoint> free() async {
@@ -29,6 +33,7 @@ class _Lab {
   late DatabaseService db;
   late PeerRegistry registry;
   late PairingPolicy policy;
+  late QrPairing qr;
   late PeerCertificate cert;
   late PeerTransport transport;
   late LanEndpoint endpoint;
@@ -48,11 +53,13 @@ class _Lab {
     await policy.load();
     policy.activate(cert.bundle);
     endpoint = await free();
-    transport = PeerTransport(endpoint, cert, policy, () {});
+    qr = QrPairing(policy, elapsed: () => elapsed);
+    transport = PeerTransport(endpoint, cert, qr, () {});
     await transport.listen();
   }
 
   Future<void> close() async {
+    qr.cancel();
     policy.deactivate();
     await transport.close();
     await policy.drain();
@@ -69,6 +76,18 @@ class _Lab {
   Future<void> confirm() => policy.confirm(policy.attempt!, transport);
   Future<PairAction?> ping(_Lab other) =>
       transport.send(other.endpoint, policy.trustedPin(other.id)!);
+}
+
+class _Provisional implements PeerPolicy {
+  _Provisional(this.pin);
+  final PeerPin pin;
+  @override
+  List<PeerPin> pinsFor(InternetAddress source) => [pin];
+  @override
+  void authenticated(PeerPin pin) => fail('Provisional ping');
+  @override
+  Future<PairAction> receive(PeerPin pin, PairMessage message) async =>
+      PairAction.rejected;
 }
 
 class _Link implements DiscoveryLink {
@@ -169,6 +188,254 @@ void main() {
       return;
     }
   }
+
+  Future<QrInvitation> display() async {
+    await a.qr.present('Windows', a.transport, a.cert.bundle);
+    return a.qr.displayed!;
+  }
+
+  test('QR substituted TLS host cannot trigger proof construction', () async {
+    final wrong = await create('wrong');
+    final invite = await display();
+    final phone = b.offer;
+    final host = await QrExchange(b.endpoint)
+        .request(invite.session, a.endpoint, phone);
+    final pin = PeerPin.bootstrap(wrong.cert.bundle);
+    final transport = PeerTransport(
+      b.endpoint,
+      b.cert,
+      _Provisional(pin),
+      () {},
+    );
+    addTearDown(transport.close);
+    var constructed = false;
+    await expectLater(
+      transport.send(
+        a.endpoint,
+        pin,
+        claim: () {
+          constructed = true;
+          return invite.claim(phone, host, 'Android');
+        },
+      ),
+      throwsA(isA<TransportFailure>()),
+    );
+    expect(constructed, isFalse);
+    expect(a.policy.attempt, isNull);
+    expect(a.policy.peers, isEmpty);
+  });
+
+  Future<void> claim() async {
+    final invite = await display();
+    await b.qr.connect(invite, 'OnePlus', b.transport, b.cert.bundle);
+    expect(b.qr.failure, isNull);
+    expect(a.policy.attempt?.window?.name, 'OnePlus');
+    expect(b.policy.attempt?.window?.name, 'Windows');
+    expect(a.policy.peers, isEmpty);
+    expect(b.policy.peers, isEmpty);
+    expect(a.qr.active || b.qr.active, isFalse);
+    expect(invite.encode, throwsA(QrFailure.invalid));
+  }
+
+  test('QR public cards, exact mTLS claim, two approvals, restart, ping, revoke and fresh QR', () async {
+    await claim();
+    expect(a.qr.pinsFor(b.endpoint.address), isEmpty);
+    expect(
+      () => a.policy.approve(a.policy.attempt!, comparedAllDigits: false),
+      throwsA(PeerIssue.mismatch),
+    );
+    b.approve();
+    await expectLater(b.confirm(), throwsA(anything));
+    expect(a.policy.peers, isEmpty);
+    a.approve();
+    await expectLater(a.confirm(), throwsA(PeerIssue.pending));
+    await b.confirm();
+    await a.ping(b);
+    await b.ping(a);
+    await a.restart();
+    await b.restart();
+    await b.ping(a);
+    await a.ping(b);
+    await b.qr.connect(await display(), 'Android', b.transport, b.cert.bundle);
+    expect(b.qr.failure, QrFailure.duplicate);
+    expect(b.policy.peers, hasLength(1));
+    a.qr.cancel();
+    await a.policy.revoke(b.id);
+    await expectLater(b.ping(a), throwsA(anything));
+    await b.policy.revoke(a.id);
+    await claim();
+    a.approve();
+    b.approve();
+    await b.confirm();
+    await a.ping(b);
+  });
+
+  test('rapid QR refresh keeps just one exclusive live invitation', () async {
+    var previous = await display();
+    for (var n = 0; n < 40; n++) {
+      final next = await display();
+      expect(previous.encode, throwsA(QrFailure.invalid));
+      expect(next.session, isNot(previous.session));
+      previous = next;
+    }
+    await b.qr.connect(previous, 'Android', b.transport, b.cert.bundle);
+    expect(a.policy.attempt?.state, PairState.verifying);
+    expect(a.policy.peers, isEmpty);
+  });
+
+  test('QR refresh fails closed while another socket owns the port', () async {
+    final blocker = await RawDatagramSocket.bind(
+      a.endpoint.address,
+      a.endpoint.port,
+      reuseAddress: false,
+    );
+    addTearDown(blocker.close);
+    await a.qr.present('Windows', a.transport, a.cert.bundle);
+    expect(a.qr.displayed, isNull);
+    expect(a.qr.failure, QrFailure.unavailable);
+    expect(a.qr.active, isFalse);
+    expect(a.policy.attempt, isNull);
+  });
+
+  test('QR refresh, cancellation and restart destroy previous keys', () async {
+    final old = await display();
+    final next = await display();
+    expect(next.session, isNot(old.session));
+    expect(old.encode, throwsA(QrFailure.invalid));
+    a.qr.cancel();
+    expect(next.encode, throwsA(QrFailure.invalid));
+    final fresh = await display();
+    await a.restart();
+    expect(a.qr.displayed, isNull);
+    expect(fresh.encode, throwsA(QrFailure.invalid));
+  });
+
+  test(
+    'QR refresh rejects a copied claim even with fresh attempt IDs',
+    () async {
+      final old = await display(), phone = b.offer;
+      final first = await QrExchange(b.endpoint)
+          .request(old.session, a.endpoint, phone);
+      final stale = a.qr.pinsFor(b.endpoint.address).single;
+      final saved = old.claim(phone, first, 'phone');
+      final fresh = await display();
+      final host = await QrExchange(b.endpoint)
+          .request(fresh.session, a.endpoint, phone);
+      final pin = a.qr.pinsFor(b.endpoint.address).single;
+      expect(await a.qr.receive(stale, saved), PairAction.rejected);
+      expect(await a.qr.receive(pin, saved), PairAction.rejected);
+      final rewritten = PairMessage(
+        PairAction.claim,
+        saved.from,
+        saved.to,
+        phone.attempt,
+        host.attempt,
+        name: saved.name,
+        proof: saved.proof,
+      );
+      expect(await a.qr.receive(pin, rewritten), PairAction.rejected);
+      expect(a.policy.attempt, isNull);
+      expect(
+        await a.qr.receive(pin, fresh.claim(phone, host, 'phone')),
+        PairAction.claimed,
+      );
+      expect(a.policy.attempt!.state, PairState.verifying);
+      expect(a.policy.peers, isEmpty);
+    },
+  );
+
+  test('QR late claim cannot extend host deadline while approved', () async {
+    final invite = await display();
+    a.elapsed = const Duration(minutes: 4, seconds: 59);
+    await b.qr.connect(invite, 'Android', b.transport, b.cert.bundle);
+    a.approve();
+    b.approve();
+    a.elapsed += const Duration(seconds: 1);
+    await expectLater(b.confirm(), throwsA(anything));
+    a.policy.expire();
+    expect(a.policy.outcome, PairState.expired);
+    expect(a.policy.peers, isEmpty);
+    expect(b.policy.peers, isEmpty);
+  });
+
+  test('QR denial and cancelled confirmation do not establish trust', () async {
+    await claim();
+    a.policy.cancel(PairState.rejected);
+    b.approve();
+    await expectLater(b.confirm(), throwsA(anything));
+    b.policy.cancel();
+    expect(a.policy.peers, isEmpty);
+    expect(b.policy.peers, isEmpty);
+  });
+
+  test(
+    'QR provisional pin is address-scoped, denies ping and expires',
+    () async {
+      final invite = await display();
+      await QrExchange(b.endpoint).request(invite.session, a.endpoint, b.offer);
+      expect(a.qr.pinsFor(InternetAddress('10.1.1.1')), isEmpty);
+      expect(a.qr.pinsFor(b.endpoint.address).single.provisional, isTrue);
+      await denied(client(b, a));
+      final stranger = await create('stranger');
+      await denied(client(stranger, a));
+      a.elapsed = const Duration(seconds: 12);
+      expect(a.qr.pinsFor(b.endpoint.address), isEmpty);
+      a.elapsed = QrInvitation.lifetime;
+      a.qr.expire();
+      expect(a.qr.failure, QrFailure.expired);
+      expect(a.qr.active, isFalse);
+    },
+  );
+
+  test('QR bad proof has a fixed budget and no effect on trust', () async {
+    final invite = await display(), local = b.offer;
+    final host = await QrExchange(b.endpoint)
+        .request(invite.session, a.endpoint, local);
+    final pin = a.qr.pinsFor(b.endpoint.address).single;
+    final wrong = QrInvitation.create(
+      'Windows',
+      a.endpoint,
+      a.cert.bundle,
+      DateTime.now(),
+    );
+    final message = wrong.claim(local, host, 'phone');
+    for (var i = 0; i < 4; i++) {
+      expect(await a.qr.receive(pin, message), PairAction.rejected);
+    }
+    expect(a.qr.failure, QrFailure.exhausted);
+    expect(a.qr.active, isFalse);
+    expect(a.policy.attempt, isNull);
+  });
+
+  test(
+    'QR claim has one winner, replay and stale pins fail even after cancel',
+    () async {
+      final invite = await display(), local = b.offer;
+      final host = await QrExchange(b.endpoint)
+          .request(invite.session, a.endpoint, local);
+      final pin = a.qr.pinsFor(b.endpoint.address).single;
+      final message = invite.claim(local, host, 'phone');
+      final race = await Future.wait([
+        a.qr.receive(pin, message),
+        a.qr.receive(pin, message),
+      ]);
+      expect(race, [PairAction.claimed, PairAction.rejected]);
+      expect(a.policy.attempt!.state, PairState.verifying);
+      a.policy.cancel();
+      await display();
+      expect(await a.qr.receive(pin, message), PairAction.rejected);
+      expect(a.policy.attempt, isNull);
+    },
+  );
+
+  test('QR cancelled during public exchange fences the late reply', () async {
+    final invite = await display();
+    final pending = b.qr.connect(invite, 'Android', b.transport, b.cert.bundle);
+    b.qr.cancel();
+    await pending;
+    expect(b.policy.attempt, isNull);
+    expect(a.policy.attempt, isNull);
+  });
 
   test('real public datagrams, mTLS approvals, both ping roles, reopen and new endpoints', () async {
     final one = a.offer, two = b.offer;

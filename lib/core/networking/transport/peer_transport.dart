@@ -3,7 +3,9 @@ part of 'diagnostic_transport.dart';
 /// Each approval and trust transition creates a distinct admission. Never
 /// upgrade an accepted socket to a different role, even with the same DER.
 final class PeerPin {
-  PeerPin(this.bundle, {required this.trusted});
+  PeerPin(this.bundle, {required this.trusted}) : provisional = false;
+  PeerPin.bootstrap(this.bundle) : trusted = false, provisional = true;
+  final bool provisional;
   final PublicBundle bundle;
   final bool trusted;
 }
@@ -127,13 +129,18 @@ final class PeerTransport {
     LanEndpoint remote,
     PeerPin pin, {
     PairMessage? message,
+    PairMessage Function()? claim,
   }) async {
     if (_closed) throw TransportFailure.closed;
     if (!local.permits(remote.address)) throw TransportFailure.scope;
     if (outgoing >= DiagnosticTransport.maxOutgoing) {
       throw TransportFailure.busy;
     }
-    if (message == null && !pin.trusted) throw TransportFailure.authentication;
+    if (pin.provisional != (claim != null) ||
+        (message == null && !pin.trusted && claim == null) ||
+        message?.action == PairAction.claim) {
+      throw TransportFailure.authentication;
+    }
     final c = _Connection(null);
     _active.add(c);
     try {
@@ -147,6 +154,12 @@ final class PeerTransport {
         deadline,
       );
       _check(c, pin, remote.address);
+      // No proof construction or transmission before authenticated, exact DER.
+      if (claim != null) {
+        message = claim();
+        if (message.action != PairAction.claim) throw TransportFailure.protocol;
+        _check(c, pin, remote.address);
+      }
       final result = await c.bound(
         _exchange(c, pin, remote.address, requestId(), message),
         deadline,
@@ -192,7 +205,7 @@ final class PeerTransport {
       }
       if (event != RawSocketEvent.read) continue;
       final bytes = socket.read(
-        DiagnosticHttp.maxHeaders + DiagnosticHttp.maxBody + 1,
+        DiagnosticHttp.maxHeaders + DiagnosticHttp.maxClaim + 1,
       );
       _check(c, pin, address);
       if (bytes == null || !frame.add(bytes)) continue;
@@ -203,7 +216,9 @@ final class PeerTransport {
         if (id == null) write(frame.reply(null));
         _policy.authenticated(pin);
       } else if (id == null) {
-        if (msg.from != pin.bundle.id || msg.to != _certificate.bundle.id) {
+        if (pin.provisional != (msg.action == PairAction.claim) ||
+            msg.from != pin.bundle.id ||
+            msg.to != _certificate.bundle.id) {
           throw ProtocolFailure.invalid;
         }
         final answer = await _policy.receive(pin, msg);

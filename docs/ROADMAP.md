@@ -16,7 +16,7 @@ Seekspan supports local indexing and filename search on Windows and Android. The
 ## Suggested v0.1.0 delivery order
 
 1. **Local index and search.** Maintain the Windows and Android workflows from explicit selection through SQLite publication and local search. Verify retention after access loss and clean up interrupted registrations.
-2. **Peer trust and grants.** [Production pairing](adr/0008-production-pairing.md) implements mutual approval, persistent trust, diagnostics and revocation. Close remaining [physical validation](TESTING.md#production-pairing) gaps, review key custody and plan Android target 37 consent. Next design per-peer, per-root grants with live withdrawal and tests for denied access. Pairing currently authorizes no data access.
+2. **Peer trust and grants.** [Secure pairing and persistent trust](adr/0008-production-pairing.md), [Windows-Android QR pairing](adr/0009-qr-pairing.md) and the local security review and fixes are complete. The operator paired both release apps using the OnePlus camera. Track [remaining physical checks](TESTING.md#qr-pairing), key custody and Android target 37 consent separately. **Next, design per-peer, per-root grants** with live withdrawal and tests for denied access. Pairing alone grants no access to data.
 3. **Federated queries.** Search each authorized index under the peer's grants. Combine results with source attribution, deadlines and partial failure reporting.
 4. **Verified retrieval.** Pull a file in each direction, stream to a user-selected destination, verify the digest and exercise cancellation, access withdrawal and destination errors.
 5. **Release evidence.** Complete the two-device acceptance run, benchmark the targets and record limitations against the corresponding build.

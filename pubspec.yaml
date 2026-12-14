@@ -33,6 +33,7 @@ dependencies:
   ffi: ^2.2.0
   mdns_dart: ^2.2.2
   pointycastle: ^4.0.0
+  qr: ^4.0.1
   material_ui: ^1.1.0
   path_provider: ^2.1.6
   sqlite3: ^3.9.3

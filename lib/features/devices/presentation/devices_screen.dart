@@ -1,12 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/networking/endpoint.dart';
+import '../../../core/networking/protocol/qr_invitation.dart';
 import '../../../core/security/identity/identity.dart';
 import '../../../core/widgets/feature_page.dart';
 import '../application/devices_controller.dart';
 import '../application/pairing_policy.dart';
 import '../data/peer_registry.dart';
+import 'pairing_code.dart';
+import 'qr_scanner.dart';
+
+part 'qr_pairing_page.dart';
 
 String _address(LanEndpoint endpoint) =>
     '${endpoint.address.address}:${endpoint.port}';
@@ -97,6 +104,21 @@ class _DevicesScreenState extends State<DevicesScreen> {
         );
       }
     }
+  }
+
+  Future<void> _qr(bool host) async {
+    if (!devices.enabled) await _enable();
+    if (!mounted ||
+        !devices.enabled ||
+        devices.busy ||
+        policy.attempt != null) {
+      return;
+    }
+    if (host) unawaited(devices.presentQr());
+    final manual = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => QrPairingPage(devices, host: host)),
+    );
+    if (mounted && manual == true && devices.enabled) await _manual();
   }
 
   void _select(LanEndpoint endpoint) {
@@ -214,6 +236,33 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 ? null
                 : (on) => on ? _enable() : devices.disable(),
           ),
+          if ((defaultTargetPlatform == TargetPlatform.windows ||
+                  defaultTargetPlatform == TargetPlatform.android) &&
+              policy.attempt == null &&
+              !devices.exchanging) ...[
+            FilledButton.icon(
+              onPressed:
+                  devices.busy || controller.changing || !policy.available
+                  ? null
+                  : () => _qr(defaultTargetPlatform == TargetPlatform.windows),
+              icon: Icon(
+                defaultTargetPlatform == TargetPlatform.windows
+                    ? Icons.qr_code
+                    : Icons.qr_code_scanner,
+              ),
+              label: Text(
+                defaultTargetPlatform == TargetPlatform.windows
+                    ? 'Pair a device'
+                    : 'Scan QR code',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              enabled
+                  ? 'Recommended · Scan only a code on your own PC. Pairing exchanges public device certificates on this network. You can also pair manually below.'
+                  : 'Choose a private address to enable local networking before pairing.',
+            ),
+          ],
           if (_notice case final text?) Text(text),
           if (controller.issue case final issue?)
             Semantics(
@@ -412,7 +461,13 @@ class _VerificationState extends State<_Verification> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             _Fingerprint(a.remote.bundle.id),
-            Text(_outcome(a.state)),
+            Text(
+              a.window != null && verifying
+                  ? 'Compare all 16 groups directly. Reject any difference.'
+                  : a.window?.host == true && a.state == PairState.approved
+                  ? 'Approved here. Confirm on Android and tap Finish pairing there.'
+                  : _outcome(a.state),
+            ),
             if (verifying)
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
@@ -432,10 +487,15 @@ class _VerificationState extends State<_Verification> {
                     onPressed: compared
                         ? () => d.approve(a, comparedAllDigits: compared)
                         : null,
-                    child: const Text('Approve pairing'),
+                    child: Text(
+                      a.window?.host == false
+                          ? 'Confirm pairing'
+                          : 'Approve pairing',
+                    ),
                   ),
-                if (a.state == PairState.approved ||
-                    a.state == PairState.unresolved)
+                if (a.window?.host != true &&
+                    (a.state == PairState.approved ||
+                        a.state == PairState.unresolved))
                   FilledButton(
                     onPressed: d.busy ? null : () => d.confirm(a),
                     child: Text(

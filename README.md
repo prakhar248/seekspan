@@ -20,6 +20,17 @@ Choose **Devices → Show fingerprint** to create or load this installation's pr
 
 ## Pair two devices
 
+### Recommended for Windows and Android
+
+1. Connect both devices to a private Wi-Fi network or hotspot you control. Open **Devices**. Leave networking off until ready. Select **Pair a device** on Windows and **Scan QR code** on Android. Choose each device's own private address if prompted. The first three IPv4 numbers must match.
+2. Allow camera access on Android and point the rear camera at the PC. The code expires after five minutes including approval time. Keep it private. Scanning sends a public device certificate to the displayed address. **Refresh QR**, closing the page or hiding the app invalidates the current invitation.
+3. Check **all 16 groups** of each peer fingerprint against **This device** on the opposite screen. Reject any difference. Check the box on each, choose **Approve pairing** on Windows and **Confirm pairing** on Android, then **Finish pairing** on Android.
+4. Choose **Done** on both. Select the current peer address and use **Check** in each direction. Reopen with networking off, then enable it and check again without scanning. For lost replies, retry before expiry or revoke a one-sided record before starting again. See [QR pairing and recovery](docs/adr/0009-qr-pairing.md).
+
+The scanner processes frames locally. No internet, gallery, account or downloaded recognition model is required. For a denied camera, stale address or unsupported camera, choose **Pair manually**.
+
+### Manual fingerprint pairing
+
 1. Keep both apps visible on the same private IPv4 /24 you control. Open **Devices** on each. Turn on **Local networking** and choose this device's address. Networking starts off every launch. Hiding the app stops it. Navigation between screens is fine.
 2. On each screen select the other device's address under **Nearby · Untrusted**, or use **Enter address** with the IPv4 address and port shown on that device. Windows firewall access, if needed, should be limited to the app, private profile, selected interface and peer. Avoid Public access. [Network setup](docs/TESTING.md#production-pairing)
 3. Choose **Exchange public identities** on both within 45 seconds. This sends a public certificate to the selected address. A nearby observer could identify the installation. No secret or approval is sent in this step.

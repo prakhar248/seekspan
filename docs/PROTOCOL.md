@@ -44,7 +44,7 @@ Allow four inbound connections including handshakes, a requested TCP backlog of 
 
 ## Production pairing v1
 
-Use the same selected private IPv4 /24 policy and [discovery profile](#discovery-on-the-wire). Bind the service on TCP 47281. Both owners explicitly choose the other endpoint. A manual address uses the same filters. Discovery version 1 signals a possible peer only. This profile uses a different TLS name and certificate from the lab. No lab control files are accepted. [Design and recovery](adr/0008-production-pairing.md)
+Use the same selected private IPv4 /24 policy and [discovery profile](#discovery-on-the-wire). Bind the service on TCP 47281. The manual path asks both owners to choose the other endpoint. The [QR alternative](#qr-bootstrap-v1) selects the endpoint optically. A manual address uses the same filters. Discovery version 1 signals a possible peer only. This profile uses a different TLS name and certificate from the lab. No lab control files are accepted. [Design and recovery](adr/0008-production-pairing.md)
 
 ### Public offer
 
@@ -58,16 +58,33 @@ Require uncompressed P-256 SPKI, ECDSA with SHA-256 and the production v3 self-s
 
 Use a fresh TLS 1.3 context on each TCP connection. The client trusts only its expected leaf, verifying the fixed production SAN. The server requests and **requires** client certificates with the currently admitted leaves only. Both sides check the actual peer DER, validity and the live admission instance before HTTP processing. An approved pending leaf is restricted to the chosen source IP and pairing messages. A trusted leaf can move between permitted IPs. A pre-commit socket never gains ping privileges.
 
-Reuse the canonical one-message [HTTP framing](#authenticated-https) with Host `peer.seekspan.invalid`, a new correlated request UUID and the same 1,024-byte header and 256-byte body bounds. The production routes are strictly limited to the following.
+Reuse the canonical one-message [HTTP framing](#authenticated-https) with Host `peer.seekspan.invalid`, a new correlated request UUID and the same 1,024-byte header and 256-byte body bounds except for the bounded QR claim below. The production routes are strictly limited to the following.
 
 | Request | Body and response |
 | --- | --- |
-| `POST /v1/pair` | Compact JSON array of five strings in fixed order. Action, sender device ID, receiver device ID, sender attempt UUID and receiver attempt UUID. Request actions are `confirm` and `reject`. The 200 reply preserves the four identifiers in the original order and substitutes `committed` or `rejected`. The decoder also recognizes `pending` as a non-success. Before local approval the listener admits no candidate pin. |
+| `POST /v1/pair` | Compact JSON array of five strings in fixed order. Action, sender device ID, receiver device ID, sender attempt UUID and receiver attempt UUID. Request actions are `confirm` and `reject`. The 200 reply preserves the four identifiers in the original order and substitutes `committed` or `rejected`. The decoder also recognizes `pending` as a non-success. Manual pairing admits no candidate pin before approval. QR bootstrap has a distinct claim-only admission. |
 | `POST /v1/ping` | Same exact ping and pong as the lab. Both sides need an active trusted admission. No identity, index information, permissions, file data or counts appear in the body. |
 
 Close on any authentication, framing, scope, authorization or timeout failure. No redirects or unprotected HTTP. An approved negative decision can close the connection before a reply is delivered. Rejection before verification stays local. Treat connection loss as inconclusive.
 
-### State transitions
+### QR bootstrap v1
+
+[Sequence and rationale](adr/0009-qr-pairing.md). No extra listening port. Both users enable the selected interface. The canonical printable ASCII JSON array below has nine fields, no whitespace, fixed order and at most 400 bytes. Placeholders describe values.
+
+```text
+["seekspan-pair",1,hostLabel,"ipv4:47281",hostKeyHash,hostLeafHash,sessionId,expiresMs,token]
+```
+
+Use unpadded canonical base64url for label bytes, token and proof. Labels contain at most 48 UTF-8 bytes of Unicode letters, marks, numbers, ASCII spaces and `._()-`. Require a letter or number and no leading or trailing space. Invalid local labels fall back to the platform. Hashes use 64 lowercase hexadecimal SHA-256 digits covering the canonical SPKI and complete leaf DER. Use independent Random.secure UUIDv4s for the public session and each attempt and 32 independent secure random bytes for the token. Expiry is integer UTC Unix milliseconds. Android requires a positive remaining lifetime at most 300 seconds. The address must be canonical, distinct, private, within the selected /24 and on port 47281. Reject invalid input before dialing. No discovery fallback or redirection.
+
+1. Windows opens the selected UDP socket while displaying the invitation. Android sends `Q1 LF sessionId LF phoneAttempt LF phoneBundle` to that endpoint. The reply is `R1 LF hostAttempt LF phoneAttempt LF hostBundle`. LF stands for one line feed, without spaces. At most 1,377 bytes per message. Use the public offer validation above. Android requires the expected address, port and echoed UUID. It retries once per second for six seconds. No optical token, MAC, decision or device label appears here.
+2. Allow eight reads per second and one bundle validation at a time. Windows permits at most 16 correctly addressed proposals per invitation, two provisional candidates for 12 seconds each, one per source address or identity, and four failed well-formed proof attempts. Retries for an identical candidate reuse the host attempt UUID. A trusted key cannot replace its pin. The same production TLS and connection limits apply to provisional admissions. A provisional leaf cannot ping, approve, reject or confirm.
+3. Android requires both scanned hashes on the validated Windows bundle before TLS. After mutual TLS and exact DER validation, construct the proof with Pointy Castle HMAC-SHA256, keyed by the optical token. Input is canonical ASCII JSON `["claim","seekspan-pair",1,hostLabel,"ipv4:47281",hostKeyHash,hostLeafHash,sessionId,expiresMs,phoneKeyHash,phoneLeafHash,phoneAttempt,hostAttempt,phoneLabel]`. Fields reuse the optical encoding. This binds the invitation, both exact identities and both fresh attempts at application level. TLS provides channel integrity. No TLS exporter is assumed.
+4. Send `["claim",phoneKeyHash,hostKeyHash,phoneAttempt,hostAttempt,proof,phoneLabel]` on the existing protected `/v1/pair` route. Only production pairing requests have the higher 384-byte framing limit. Other canonical messages retain their existing sizes. Windows validates the current pin, attempt IDs, deadline and proof, then consumes synchronously. The five-field reply uses `claimed` or `rejected`, preserving identifiers and request UUID. It never echoes a proof or label.
+5. Created → active → claimed → verifying → approved → confirming → committing → paired. The claim clears the token and provisional pins before opening verification. Expired, cancelled, rejected and failed attempts need a fresh code. Refresh replaces the prior session, even during startup. A missing claim reply may leave Windows verifying. Cancel there before starting again. Only unresolved final confirmation can retry the same approved attempt.
+6. Keep the earlier of the wall and elapsed deadlines, including approval time. Windows samples elapsed time before issuance and caps the lifetime at five minutes independently of the scanner clock. Once either deadline has been observed to expire, changing the wall clock cannot revive that session. Android initiates final confirmation and Windows is the responder. Apply the existing local commit, bounded receipt recovery and revocation rules. Store only the normal trusted peer and its two confirmation UUIDs. The separate QR session ID, endpoint, labels, token and proof have no storage fields.
+
+### Manual state transitions
 
 1. Off → selected interface → explicitly selected address → public exchange → verification pending. Advertisements never make this transition on their own. Only one exchange or verification attempt at a time.
 2. Compare all groups, explicitly approve on each device and choose **Finish pairing** on one. Each side has an independent, five-minute monotonic attempt lifetime starting on import. The listener pins only approved candidates. A mismatched pair of attempt IDs cannot commit. Cancellation, rejection and expiry remove pending state and interrupt sockets. A restart discards all pending state.
