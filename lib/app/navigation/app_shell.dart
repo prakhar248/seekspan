@@ -104,6 +104,7 @@ class _AppShellState extends State<AppShell> {
       ),
       _Destination.devices => DevicesScreen(
         controller: widget.services.devices,
+        sharing: widget.services.sharing,
         loadIdentity: widget.services.identity.initialize,
       ),
       _Destination.fileIndex => IndexScreen(controller: widget.services.index),

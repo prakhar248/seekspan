@@ -54,6 +54,19 @@ class SafStorageTest {
         }
     }
 
+    @Test fun sharingProbeChecksOnlyTheDirectoryAndReleasesItsLease() {
+        val f = Fixture()
+        f.hook = { fail("unexpected child query") }
+        f.scan.use { it.validateRoot() }
+        assertEquals(0, f.leases)
+        assertTrue(f.cursors.single().isClosed)
+        for (bad in listOf(Fixture().apply { grant = false }, Fixture().apply { root = emptyList() },
+                Fixture().apply { root = listOf(dir("other")) }, Fixture().apply { root = listOf(row("root")) })) {
+            assertTrue(runCatching { bad.scan.use { it.validateRoot() } }.isFailure)
+            assertEquals(0, bad.leases)
+        }
+    }
+
     @Test fun emptyAndDeletedRoots() {
         assertEquals("complete", Fixture().finish().single()["status"])
         val deleted = Fixture().apply { root = emptyList() }.finish().single()

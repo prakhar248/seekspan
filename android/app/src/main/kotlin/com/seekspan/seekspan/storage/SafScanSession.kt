@@ -122,6 +122,14 @@ internal class SafScanSession(
         }
     }
 
+    // A disposable session opens just the registered directory document.
+    // No children are queried. The caller closes this lease even on failure.
+    fun validateRoot() {
+        check(!finished && tree == null)
+        begin()
+        if (!persisted(tree!!)) fail("accessDenied")
+    }
+
     fun next(): Map<String, Any?> {
         check(!finished)
         val batch = mutableListOf<Map<String, Any?>>()

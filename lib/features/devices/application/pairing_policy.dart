@@ -236,6 +236,26 @@ final class PairingPolicy implements PeerPolicy {
 
   void clearRecent(String id) => _seen.remove(id);
 
+  bool current(TrustedPeer peer) =>
+      available &&
+      identical(_peers[peer.id], peer) &&
+      _pins.containsKey(peer.id) &&
+      peer.bundle.validAt(DateTime.now());
+
+  TrustedPeer? resolve(AuthenticatedPeer connection) {
+    final pin = connection.pin;
+    final peer = _peers[pin.bundle.id];
+    if (peer == null ||
+        !connection.live ||
+        !current(peer) ||
+        !identical(_pins[peer.id], pin) ||
+        _local?.id != peer.localId ||
+        !_local!.validAt(DateTime.now())) {
+      return null;
+    }
+    return peer;
+  }
+
   PeerPin? trustedPin(String id) => _pins[id];
   @override
   void authenticated(PeerPin pin) {

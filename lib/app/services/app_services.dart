@@ -14,6 +14,8 @@ import '../../features/indexing/domain/indexed_root.dart';
 import '../../features/indexing/presentation/index_controller.dart';
 import '../../features/search/data/local_search_repository.dart';
 import '../../features/search/presentation/filename_search_controller.dart';
+import '../../features/sharing/application/sharing_service.dart';
+import '../../features/sharing/data/sharing_repository.dart';
 
 class AppServices {
   AppServices(this.index, this.search, this._shutdown, {PeerRegistry? registry})
@@ -23,6 +25,8 @@ class AppServices {
       ) {
     if (registry != null) _devices = DevicesController(registry, identity);
   }
+  SharingService? _sharing;
+  SharingService? get sharing => _sharing;
   DevicesController? _devices;
   DevicesController? get devices => _devices;
   final DeviceIdentityService identity;
@@ -112,7 +116,14 @@ class AppServices {
           await db.close();
         }
       }, registry: PeerRegistry(db));
-      await services.devices!.initialize();
+      final devices = services.devices!;
+      await devices.initialize();
+      services._sharing = SharingService(
+        SharingRepository(db),
+        devices.policy,
+        engine,
+        () => devices.enabled,
+      );
       return services;
     } catch (_) {
       try {
@@ -129,7 +140,9 @@ class AppServices {
     search.dispose();
     index.dispose();
     try {
+      final draining = sharing?.close();
       await devices?.close();
+      await draining;
     } finally {
       await identity.close();
       await _shutdown();

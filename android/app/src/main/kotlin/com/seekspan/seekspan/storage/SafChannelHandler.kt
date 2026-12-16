@@ -40,6 +40,7 @@ internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.M
     private val pending = mutableSetOf<MethodChannel.Result>()
     private var picking: Pick? = null
     private var controlBusy = false
+    private var probing = false
     private var pulling = false
     private var cancelling = false
     private var session: SafScanSession? = null
@@ -209,6 +210,26 @@ internal class SafChannelHandler : FlutterPlugin, ActivityAware, MethodChannel.M
                             if (uri == sessionTree) fail("busy")
                             control(result) { permissions.release(uri, owner) }
                         }
+                    }
+                }
+                "probeRoot" -> {
+                    // A probe must never occupy the control slot needed by a
+                    // refresh or removal. At most one waits on the same worker.
+                    if (probing || controlBusy || picking != null) fail("busy")
+                    val uri = arg(call, "tree", 16384)
+                    val claim = owner(call)
+                    probing = true
+                    worker.execute {
+                        val available = try {
+                            val tree = permissions.tree(uri)
+                            permissions.ownedRead(tree, claim) && createSession(uri).use {
+                                it.validateRoot()
+                                permissions.ownedRead(tree, claim)
+                            }
+                        } catch (_: Exception) {
+                            false
+                        }
+                        main.post { probing = false; complete(result, available) }
                     }
                 }
                 "start" -> {

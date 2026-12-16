@@ -7,6 +7,8 @@ import '../../../core/networking/endpoint.dart';
 import '../../../core/networking/protocol/qr_invitation.dart';
 import '../../../core/security/identity/identity.dart';
 import '../../../core/widgets/feature_page.dart';
+import '../../../core/widgets/local_metadata.dart';
+import '../../sharing/application/sharing_service.dart';
 import '../application/devices_controller.dart';
 import '../application/pairing_policy.dart';
 import '../data/peer_registry.dart';
@@ -14,6 +16,7 @@ import 'pairing_code.dart';
 import 'qr_scanner.dart';
 
 part 'qr_pairing_page.dart';
+part 'sharing_page.dart';
 
 String _address(LanEndpoint endpoint) =>
     '${endpoint.address.address}:${endpoint.port}';
@@ -21,9 +24,15 @@ String groupedFingerprint(String id) =>
     [for (var i = 0; i < 64; i += 4) id.substring(i, i + 4)].join(' ');
 
 class DevicesScreen extends StatefulWidget {
-  const DevicesScreen({super.key, required this.loadIdentity, this.controller});
+  const DevicesScreen({
+    super.key,
+    required this.loadIdentity,
+    this.controller,
+    this.sharing,
+  });
   final Future<PublicIdentity> Function() loadIdentity;
   final DevicesController? controller;
+  final SharingService? sharing;
   @override
   State<DevicesScreen> createState() => _DevicesScreenState();
 }
@@ -148,7 +157,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'This stops active connections and removes local trust. The other device keeps its own record. Pairing again requires fresh verification.',
+              'This stops active connections and deletes all its folder permissions and local trust. The other device keeps its own record. Pairing again requires fresh verification.',
             ),
             const SizedBox(height: 16),
             _Fingerprint(peer.id),
@@ -382,6 +391,10 @@ class _DevicesScreenState extends State<DevicesScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Text(
+              peer.displayName,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             Text(status, style: Theme.of(context).textTheme.titleSmall),
             _Fingerprint(peer.id),
             Text(
@@ -392,6 +405,19 @@ class _DevicesScreenState extends State<DevicesScreen> {
               spacing: 8,
               runSpacing: 4,
               children: [
+                if (widget.sharing case final sharing?)
+                  OutlinedButton.icon(
+                    onPressed: sharing.canConfigure(peer)
+                        ? () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  SharingScreen(devices, sharing, peer),
+                            ),
+                          )
+                        : null,
+                    icon: const Icon(Icons.folder_shared_outlined),
+                    label: const Text('Folder sharing'),
+                  ),
                 if (remote != null &&
                     valid &&
                     !blocked &&

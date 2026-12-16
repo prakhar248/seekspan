@@ -28,7 +28,7 @@ class IndexedRootRepository {
     );
     return rows
         .map((row) {
-          final root = _readRoot(row);
+          final root = fromRow(row);
           final latest = row['latest'];
           final outcome = root.status == IndexedRootStatus.inaccessible
               ? IndexOutcome.unauthorized
@@ -84,7 +84,7 @@ class IndexedRootRepository {
         'The root is already registered.',
       );
     }
-    return _readRoot(rows.single);
+    return fromRow(rows.single);
   }
 
   /// A single snapshot answers both ownership and same-tree protection.
@@ -97,7 +97,7 @@ class IndexedRootRepository {
       [owner, tree],
     );
     if (rows.isEmpty) return null;
-    final root = _readRoot(rows.single);
+    final root = fromRow(rows.single);
     if (root.platform != IndexedPlatform.android || root.locator != tree) {
       throw StateError('Inconsistent folder ownership.');
     }
@@ -109,7 +109,7 @@ class IndexedRootRepository {
       'SELECT * FROM indexed_roots WHERE id = ?',
       [id],
     );
-    return rows.isEmpty ? null : _readRoot(rows.single);
+    return rows.isEmpty ? null : fromRow(rows.single);
   }
 
   /// Pass the last ID from the previous page as [afterId].
@@ -119,7 +119,7 @@ class IndexedRootRepository {
       'SELECT * FROM indexed_roots WHERE id > ? ORDER BY id LIMIT ?',
       [afterId ?? '', limit],
     );
-    return rows.map(_readRoot).toList(growable: false);
+    return rows.map(fromRow).toList(growable: false);
   }
 
   /// Updates editable metadata. Passing null clears the last successful scan
@@ -139,7 +139,7 @@ class IndexedRootRepository {
       ''',
       [displayName, status.name, lastIndexedAt?.millisecondsSinceEpoch, id],
     );
-    return rows.isEmpty ? null : _readRoot(rows.single);
+    return rows.isEmpty ? null : fromRow(rows.single);
   }
 
   /// Removes the root and cascades to its file metadata in SQLite.
@@ -147,7 +147,7 @@ class IndexedRootRepository {
       await _database.execute('DELETE FROM indexed_roots WHERE id = ?', [id]) >
       0;
 
-  static IndexedRoot _readRoot(DatabaseRow row) {
+  static IndexedRoot fromRow(DatabaseRow row) {
     final lastIndexedAt = row['last_indexed_at'] as int?;
     return IndexedRoot(
       id: row['id'] as String,

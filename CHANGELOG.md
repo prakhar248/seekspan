@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Folder permissions
+
+- Added offline, directional sharing controls for each trusted device. Search and retrieval start off. Retrieval requires search and separate consent. The editor shows local availability and explains overlapping registrations.
+- Migrated SQLite to v5 without importing any permissions. Peer revocation and root removal delete associated grants. A lost local read suspends access while preserving local history.
+- Added live connection-bound decisions and bounded internal filename queries with authorization before ranking and pagination. No remote search or transfer route was added. See [ADR 0010](docs/adr/0010-peer-root-sharing.md) and [validation](docs/TESTING.md#folder-sharing).
+
 ### Pairing milestones completed
 
 - Completed secure device pairing, persistent trust and revocation, and QR pairing between Windows and Android. The security review led to the deadline, socket, camera and revocation fixes below.

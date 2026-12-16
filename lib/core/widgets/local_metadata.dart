@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+// Match same-named registrations between Index and sharing without a locator.
+String folderReference(String id) =>
+    'Folder ID · ${id.length > 8 ? id.substring(0, 8) : id}';
+
 String localTimestamp(BuildContext context, DateTime? value) {
   if (value == null) return 'Unknown';
   final local = value.toLocal();

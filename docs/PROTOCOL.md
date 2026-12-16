@@ -1,6 +1,6 @@
 # Peer protocol v1
 
-**Status** — Production pairing and authenticated ping are implemented. The isolated lab retains a different certificate profile. Grants, remote search and retrieval remain proposals.
+**Status** — Production pairing and authenticated ping are implemented. The isolated lab retains a different certificate profile. Folder permissions are local. Remote search and retrieval remain proposals.
 
 ## Implemented diagnostic profile
 
@@ -93,6 +93,14 @@ Use unpadded canonical base64url for label bytes, token and proof. Labels contai
 5. Local revocation immediately fences the peer, closes active connections and writes a durable tombstone. A failed or silently ignored write leaves a retryable local block. A retry that changes no row must verify the existing tombstone before reporting success. No remote notification or acknowledgement is required. [Failure matrix](adr/0008-production-pairing.md#local-commit-and-recovery)
 
 Admission allows four inbound connections including pending handshakes, up to twelve admitted starts per second and two outbound slots. The UI runs one exchange or check at a time with a one-second retry floor. The three-second TCP, TLS and application deadlines are independent. Up to 16 active trusted peers bound the server context. No pending attempts are persisted.
+
+## Local authorization boundary
+
+[Folder permissions](adr/0010-peer-root-sharing.md) add no routes or wire fields. Discovery, public offers, QR claims, approval messages, confirmation receipts and trusted ping reveal no grants. Keep local consent operations inaccessible to the network.
+
+For a future data request, mint the internal identity only on the inbound verified TLS connection after the exact leaf and live trusted admission checks. Never select a peer by a request field. Reject unknown fields and malformed filters. Intersect any permitted restriction with the authorized scope before ranking, lookahead, counts and serialization. An empty scope cannot trigger a local unrestricted query. Do not reveal whether a root or file exists. Collapse denials to `not_available`.
+
+The internal first-page query accepts no cursor. Reject peer-supplied local cursors. Any later continuation scheme must bind an opaque, integrity-protected or server-held token to the authenticated relationship, canonical query, filters, ordering, authorized roots, authorization revision, publication state and expiry. Reject changes and recheck storage and trust for each page. Before handing any response to TLS, revalidate the original decision and check its live generation in the submission turn. Discard stale results, even after SQL or encoding succeeded.
 
 ## Proposed data protocol
 

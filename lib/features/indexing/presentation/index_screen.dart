@@ -210,7 +210,7 @@ class _Folder extends StatelessWidget {
         scrollable: true,
         title: const Text('Remove folder?'),
         content: Text(
-          'Seekspan will remove “${folder.name}” and its indexed metadata from this device’s index. Your actual files and folders will not be deleted.',
+          'Seekspan will remove “${folder.name}”, its indexed metadata and all its sharing permissions from this device. Your actual files and folders will not be deleted.',
         ),
         actions: [
           TextButton(
@@ -245,6 +245,10 @@ class _Folder extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(folder.name, style: theme.textTheme.titleMedium),
+              Text(
+                folderReference(folder.id),
+                style: theme.textTheme.labelMedium,
+              ),
               const SizedBox(height: 4),
               Text(
                 folder.outcome == IndexOutcome.unresolved

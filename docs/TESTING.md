@@ -10,6 +10,30 @@ The Windows x64 milestone smoke test loaded SQLite 3.54.1 in WAL mode, passed th
 
 The packaged Android manifest and both XML resources were checked for the database, WAL, shared-memory and rollback-journal exclusions in legacy backup, cloud backup and device transfer. This check did not exercise an actual backup or transfer.
 
+## Folder sharing
+
+### Repeating the checks
+
+Run `flutter test --no-pub test/peer` and the full host suite. The [sharing tests](../test/peer/sharing_test.dart) use temporary SQLite, independent synthetic identities and real pinned loopback TLS. Only a trusted inbound ping supplies the short-lived test context. No endpoint sends results. The [editor checks](../test/peer/sharing_screen_test.dart) use an offline registry, the real database worker and simulated storage. The [migration tests](../test/peer/trust_storage_test.dart) cover v4 preservation and rollback on a v5 DDL collision.
+
+For physical checks, use disposable installations with two synthetic folders each. Leave ordinary app identities untouched. Run the [manual pairing workflow](#production-pairing) and compare complete keys. Check zero grants on each device. Configure search only for A and confirmed retrieval for B. Restart both, re-enable and authenticate. With an isolated integration driver, inspect decisions locally via the inbound ping test hook and assert the SQL scope. Release only the fixture's own read for B on Android. Check historical local search, live denial and the unaffected A result. Disable both listeners, withdraw A offline, remove B and verify cleanup. Grant A again, revoke the peer and verify deletion. Re-pair from fresh offers. Both sides must start with zero grants and still ping. Remove only the disposable packages, credentials, databases and synthetic files.
+
+### Local validation on December 16, 2026
+
+Windows x64, branch `feat/secure-device-pairing`, base `ab134af`, Flutter 3.50.2 stable and Dart 3.14.2. The earlier pairing counts below predate the QR work. ADR 0009 was already assigned to QR pairing. See [ADR 0010](adr/0010-peer-root-sharing.md).
+
+| Check | Observed result |
+| --- | --- |
+| Host | Package resolution, formatting of 98 files in lib and test, static analysis and Git whitespace checks passed. 323 passed and two skipped in the full Flutter run. The non-Windows guard and Windows symlink creation privilege account for both skips. The separate peer run passed 174 tests, included in the full count. |
+| Storage and authorization | Native NTFS fixture, missing and protected roots, SQLite migration and rollback, tombstones, ownership rebind, restart, directional grants, both ranking branches, narrow filters, overlap, expiry, fresh pairing and offline withdrawal. Real worker saturation and termination. Triggers, suppressed replies, suspended access probes and simulated grant loss exercise deterministic failure paths. No power failure was induced. |
+| UI | 1280 × 860 light and 340 × 720 dark at 1.75× text on the narrow layout. Confirmed search and retrieval, cancellation, keyboard focus and Escape, unavailable folders, offline withdrawal, invalidated trust and unconfirmed persistence. These were widget tests. |
+| Android instrumentation | 31 passed on the connected OnePlus Nord 4, Android 16 API 36. The isolated ARM64 debug and test packages used an external Gradle ID override. Added a directory-only SAF probe test with Android cursors and controlled provider responses. |
+| Two physical devices | A Windows Flutter test host with disposable DPAPI storage and a separate Android debug app with protected credentials used real LAN public exchange, dual approval, exact pins, mutual TLS and ping in both directions. A local driver compared both full public fingerprints out of band before approving. Two synthetic NTFS folders and two user-approved SAF trees passed indexing, local search, zero initial grants, separate A and B policies, cold restart, scoped decisions, offline withdrawal, root removal, revocation and fresh pairing. A controlled release removed B's real persisted Android read. Two local hits remained and only A was eligible internally. No peer received any search data. Both temporary packages and fixture files were removed. |
+| Release | Windows x64 release and the [ARM64-only Gradle build](#local-recovery-validation-december-12-2026) passed. APK version 1.0.0 code 1, package `com.seekspan.seekspan`, ARM64 only, minimum 24, target and compile 36. Verified v2 signature with the existing Android debug certificate. Manifest permissions cover internet, multicast, camera and the package receiver. Packaged XML excludes the database, WAL, SHM, journal and both SAF ledger files in legacy, cloud and device transfer. |
+| CI | Inspected Ubuntu 24.04, pinned Flutter and platform guards. No hosted job was run. Device and release checks are local. |
+
+The physical driver was temporary and outside the shipping app. The final probe timeout and UI refinements were validated on the host after that run. No manual release UI walkthrough, camera pairing rerun, settings-driven permission loss, backup restore, release-key signing or wire-level data operation was performed in this milestone.
+
 ## QR pairing
 
 ### Physical acceptance procedure

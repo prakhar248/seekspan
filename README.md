@@ -2,7 +2,7 @@
 
 *Your files. All your devices. One search.*
 
-Seekspan searches filenames on **this device**. Choose folders, refresh them manually, and search their last complete indexes on Windows x64 or Android ARM64. The local index survives restart. Devices can pair and check a connection on a controlled private LAN. Cross-device search, opening files and transfers remain planned. Settings applies System, Light or Dark for the current session.
+Seekspan searches filenames on **this device**. Choose folders, refresh them manually, and search their last complete indexes on Windows x64 or Android ARM64. The local index survives restart. Devices can pair and check a connection on a controlled private LAN. You can save separate folder permissions for each paired device, even offline. Cross-device search, opening files and transfers remain planned. Settings applies System, Light or Dark for the current session.
 
 ## Search a local folder
 
@@ -41,6 +41,15 @@ The scanner processes frames locally. No internet, gallery, account or downloade
 Check both clocks on certificate errors. A renewed certificate or new key needs fresh verification. See [pairing, recovery and key custody](docs/adr/0008-production-pairing.md).
 
 A [separate diagnostic fixture](docs/TESTING.md#peer-foundation) can advertise a temporary LAN service, resolve untrusted endpoints and exchange a mutually authenticated TLS ping between two test installations. It requires explicit test certificate provisioning. It has no file access protocol. See [identity and transport decisions](docs/adr/0007-peer-identity-and-diagnostics.md).
+
+## Configure folder sharing
+
+1. Open **Devices → Trusted devices → Folder sharing** on the device that owns the files. Check the full fingerprint. The short device label comes from that key. Match the folder ID against **Index** if names repeat.
+2. Choose **Search metadata** and confirm to allow future searches of indexed filenames and metadata. **Retrieve files** requires search and a separate confirmation for actual contents. Watch for the save message. Cross-device search and transfers are still unavailable.
+3. Every new pairing and folder starts private. Choices work in one direction. A shared parent includes its indexed descendants, even when a separately indexed subfolder is off. To keep a subtree private, leave its parent private and share narrower folders.
+4. Turn off retrieval alone, turn off search to withdraw both, or choose **Withdraw all permissions**. You can withdraw offline or when a folder is unavailable. If a change is unconfirmed, check the saved switches and retry. Removing the folder or revoking the peer clears the associated choices permanently.
+
+Availability is checked when the page loads. Use **Refresh permissions** to check again. A missing folder or lost local permission suspends eligibility while preserving your saved choice and local history. When access returns, that choice can apply again. Networking starts off. See [how access is checked](docs/adr/0010-peer-root-sharing.md).
 
 ## How the MVP is meant to work
 
@@ -83,7 +92,7 @@ The scanner library enumerates metadata for one explicitly authorized local NTFS
 | What ships in v0.1.0 and how to accept it | [MVP scope](docs/MVP.md) |
 | Planned releases through v1.0.0 | [Roadmap](docs/ROADMAP.md) |
 | Components, file access and data flows | [Architecture](docs/ARCHITECTURE.md) |
-| Pairing, authenticated ping and proposed data authorization | [Protocol](docs/PROTOCOL.md) |
+| Pairing, authenticated ping and future data protocol | [Protocol](docs/PROTOCOL.md) |
 | Trust boundaries, threats and residual risks | [Threat model](docs/THREAT_MODEL.md) |
 | Platform tests and benchmark methodology | [Testing](docs/TESTING.md) |
 | Reasons for the architecture choices | [Flutter](docs/adr/0001-choose-flutter.md) · [SQLite](docs/adr/0002-use-sqlite.md) · [Federated search](docs/adr/0003-federated-search.md) · [Secure peer communication](docs/adr/0004-secure-peer-communication.md) |
