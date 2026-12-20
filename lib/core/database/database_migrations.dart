@@ -3,7 +3,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'database_exception.dart';
 import 'database_schema.dart';
 
-const currentSchemaVersion = 4;
+const currentSchemaVersion = 5;
 
 int migrateDatabase(Database database) {
   final version = _readSupportedVersion(database);
@@ -26,6 +26,8 @@ int migrateDatabase(Database database) {
           database.execute(createFilenameSearch);
         case 4:
           database.execute(createPeerTrust);
+        case 5:
+          database.execute(createSharing);
       }
       database.execute('PRAGMA user_version = $target');
     }

@@ -1,6 +1,6 @@
 # Seekspan architecture
 
-**Status** — The Flutter shell, transactional SQLite indexing engine, local filename search, device pairing, authenticated connectivity checks and Windows and Android scanners are implemented. The system diagrams describe the planned v0.1.0 application.
+**Status** — The Flutter shell, transactional SQLite indexing engine, local filename search, device pairing, local folder permissions, authenticated connectivity checks and Windows and Android scanners are implemented. The system diagrams describe the planned v0.1.0 application.
 
 ## One index per device
 
@@ -259,6 +259,16 @@ sequenceDiagram
 One migration adds two strict tables without modifying the v3 publication and search tables. `local_certificate` is a singleton containing the validated public leaf bundle. `peer_trust` has the remote device ID as its primary key, the unique validated bundle (including SPKI, DER leaf, protocol and both fingerprints), local device ID, unique local and corresponding remote attempt IDs, UTC pairing time and nullable UTC revocation time in milliseconds. The attempt IDs are correlation values with no bearer authority. The conditional upsert permits a fresh pairing over a tombstone and refuses to overwrite a live row. There is one row per ever-paired key, no history of abandoned sessions. Addresses, display names, last-seen observations and private keys are absent. A successful authorized ping gives a 15-second recent-authentication indicator in memory. A trusted row alone never indicates reachability.
 
 `PeerRegistry` owns these writes. The UI requests high-level actions. A live row is usable only for the matching local identity and valid peer profile. The process immediately blocks on revocation and retries a failed durable withdrawal. An application restart reads committed state. The worker retains its existing version checks and migration transaction. Both tables inherit the existing Android backup exclusions and Windows private-directory protection. Windows profile policy and local disk confidentiality remain important.
+
+### Schema v5 and folder permissions
+
+`AppServices.sharing` connects one `SharingService` to the existing pairing policy, lifecycle, indexing coordinator and SQLite worker. It closes admission before shutdown and drains accepted work. The editor lists registered folders eight at a time and never displays their locators. An available label records a local check at load time. A trusted peer may have zero grants. A saved grant may be ineffective.
+
+Schema v5 introduces `peer_root_grants` and the singleton `sharing_state` revision. The key is `(device_id, root_id)`. Rows always permit metadata search subject to live checks. Retrieval is an additional bit. Deleting the row withdraws both. A root cascade, SAF owner replacement or trust transition clears affected rows. The trust tombstone and grant cleanup commit together. Re-pairing starts private.
+
+The [authorization decision](adr/0010-peer-root-sharing.md) covers current TLS admission, storage, revision, scheduling and publication. The Windows probe uses the same private paths and native opens as refresh. The Android probe checks unique ownership and current read, validates the root with a disposable leased scanner session and closes it without enumerating children. The service suspends checks while Index owns the coordinator slot. This avoids races with registration, removal, reconciliation and refresh.
+
+A future dispatcher must use the scoped query path. `LocalSearchRepository.search` remains the historical owner view. `searchScoped` requires a live allowed scope and filters both ordered SQL streams before limits, then revalidates the result. No handler invokes it in production. See [integration rules](PROTOCOL.md#local-authorization-boundary).
 
 ## File transfer
 

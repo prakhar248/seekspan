@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../../security/identity/identity.dart';
 import '../endpoint.dart';
 import '../protocol/diagnostic_http.dart';

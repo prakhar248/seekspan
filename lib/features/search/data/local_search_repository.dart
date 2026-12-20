@@ -1,6 +1,7 @@
 import '../../../core/database/database_exception.dart';
 import '../../../core/database/database_service.dart';
 import '../../indexing/domain/indexed_root.dart';
+import '../../sharing/application/sharing_service.dart';
 import '../domain/search_page.dart';
 
 /// All SQLite work uses the existing serialized database worker.
@@ -16,7 +17,49 @@ final class LocalSearchRepository {
     int limit = 50,
     SearchCursor? after,
     int requestId = 0,
+  }) => _search(text, extension, rootId, limit, after, requestId, null);
+
+  /// Internal first page only. No peer cursor or unscoped fallback. Results
+  /// remain local and require final validation before any future submission.
+  Future<List<LocalSearchResult>> searchScoped(
+    AccessDecision decision,
+    String text, {
+    String? extension,
+    String? rootId,
+    int limit = 50,
   }) async {
+    if (decision is! Allowed ||
+        decision.capability != Capability.searchMetadata ||
+        !decision.belongsTo(database) ||
+        decision.rootIds.isEmpty ||
+        (rootId != null && !decision.rootIds.contains(rootId)) ||
+        !await decision.revalidate() ||
+        !decision.current) {
+      return const [];
+    }
+    final page = await _search(
+      text,
+      extension,
+      rootId,
+      limit,
+      null,
+      0,
+      decision,
+    );
+    return await decision.revalidate() && decision.current
+        ? page.results
+        : const [];
+  }
+
+  Future<SearchPage> _search(
+    String text,
+    String? extension,
+    String? rootId,
+    int limit,
+    SearchCursor? after,
+    int requestId,
+    Allowed? access,
+  ) async {
     DatabaseService.validatePageLimit(limit);
     _validateText(text);
     if (extension != null) _validateText(extension);
@@ -42,6 +85,18 @@ final class LocalSearchRepository {
 
     final prefixEnd = upper == null ? '' : 'AND folded < ${bind(upper)}';
     final filters = [
+      if (access != null)
+        '''AND root_id IN (
+          SELECT g.root_id FROM peer_root_grants g
+          JOIN peer_trust t ON t.device_id=g.device_id
+          JOIN indexed_roots r ON r.id=g.root_id
+          CROSS JOIN sharing_state s
+          WHERE t.device_id=${bind(access.deviceId)}
+            AND t.local_attempt=${bind(access.relationship)} AND t.revoked_at IS NULL
+            AND g.search_metadata=1 AND s.revision=${bind(access.revision)}
+            AND r.status='indexed' AND r.last_indexed_at IS NOT NULL
+            AND g.root_id IN (${access.rootIds.map(bind).join(',')})
+        )''',
       if (rootId != null) 'AND root_id = ${bind(rootId)}',
       if (suffix != null) 'AND extension = ${bind(suffix)}',
     ].join(' ');

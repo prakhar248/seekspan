@@ -10,6 +10,23 @@ final class PeerPin {
   final bool trusted;
 }
 
+/// Only the inbound transport can mint this after exact TLS verification.
+/// Retaining the public pin, or this object after close, conveys no authority.
+final class AuthenticatedPeer {
+  AuthenticatedPeer._(this.pin, this._check);
+  final PeerPin pin;
+  final void Function() _check;
+
+  bool get live {
+    try {
+      _check();
+      return pin.trusted;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
 abstract interface class PeerPolicy {
   List<PeerPin> pinsFor(InternetAddress source);
   Future<PairAction> receive(PeerPin pin, PairMessage message);
@@ -23,6 +40,11 @@ final class PeerTransport {
   final PeerPolicy _policy;
   final void Function() onLost;
   final _active = <_Connection>{};
+
+  // Exercise authorization on a real verified socket in integration tests.
+  // No response data comes from this hook. Production ping has no grant check.
+  @visibleForTesting
+  Future<void> Function(AuthenticatedPeer)? inspectInboundPing;
   RawServerSocket? _listener;
   Timer? _watch;
   bool _closed = false;
@@ -212,6 +234,12 @@ final class PeerTransport {
       final msg = frame.message;
       if (msg == null) {
         if (!pin.trusted) throw TransportFailure.authentication;
+        if (id == null && inspectInboundPing != null) {
+          await inspectInboundPing!(
+            AuthenticatedPeer._(pin, () => _check(c, pin, address)),
+          );
+          _check(c, pin, address);
+        }
         // Last live authorization and enqueue happen in one isolate turn.
         if (id == null) write(frame.reply(null));
         _policy.authenticated(pin);

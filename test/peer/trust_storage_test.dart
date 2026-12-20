@@ -47,7 +47,7 @@ PRAGMA user_version=3;
     () async {
       legacy().close();
       final db = await open();
-      expect(db.capabilities.schemaVersion, 4);
+      expect(db.capabilities.schemaVersion, 5);
       final hit = (await LocalSearchRepository(db).search('preserved'))
           .results
           .single;
@@ -62,6 +62,79 @@ PRAGMA user_version=3;
       expect(await PeerRegistry(db).load(), isEmpty);
     },
   );
+  test('v4 upgrade preserves trust, tombstones, files and history without any grants', () async {
+    final local = await DeviceIdentityService(MemoryStore()).openCertificate();
+    final remote = await DeviceIdentityService(MemoryStore()).openCertificate();
+    final revoked = await DeviceIdentityService(MemoryStore())
+        .openCertificate();
+    for (final cert in [local, remote, revoked]) {
+      addTearDown(cert.dispose);
+    }
+    final fixture = legacy();
+    fixture.execute(createPeerTrust);
+    fixture.userVersion = 4;
+    fixture.execute('INSERT INTO local_certificate VALUES(1,?)', [
+      local.bundle.encode(),
+    ]);
+    for (final cert in [remote, revoked]) {
+      fixture.execute('INSERT INTO peer_trust VALUES(?,?,?,?,?,?,?)', [
+        cert.bundle.id,
+        cert.bundle.encode(),
+        local.bundle.id,
+        requestId(),
+        requestId(),
+        15,
+        cert == revoked ? 17 : null,
+      ]);
+    }
+    final before = fixture
+        .select('SELECT * FROM peer_trust ORDER BY device_id')
+        .map((row) => Map<String, Object?>.of(row))
+        .toList();
+    fixture.close();
+    final db = await open();
+    expect(db.capabilities.schemaVersion, 5);
+    expect(
+      await db.select('SELECT * FROM peer_trust ORDER BY device_id'),
+      before,
+    );
+    expect((await PeerRegistry(db).load()).single.id, remote.bundle.id);
+    expect(await db.select('SELECT bundle FROM local_certificate'), [
+      {'bundle': local.bundle.encode()},
+    ]);
+    expect(await db.select('SELECT * FROM peer_root_grants'), isEmpty);
+    expect(await db.select('PRAGMA foreign_key_check'), isEmpty);
+    expect(
+      await db.select("SELECT id FROM index_runs WHERE status='success'"),
+      [
+        {'id': 'old'},
+      ],
+    );
+    expect(
+      await db.select(
+        "SELECT id,root_id FROM files INDEXED BY files_by_search_name WHERE folded='preserved.txt'",
+      ),
+      [
+        {'id': 'f', 'root_id': 'r'},
+      ],
+    );
+  });
+
+  test('v5 failure rolls back schema and preserves v4 data', () {
+    final fixture = legacy();
+    addTearDown(fixture.close);
+    fixture.execute(createPeerTrust);
+    fixture.userVersion = 4;
+    fixture.execute('CREATE TABLE peer_root_grants(existing TEXT)');
+    expect(() => migrateDatabase(fixture), throwsA(isA<SqliteException>()));
+    expect(fixture.userVersion, 4);
+    expect(
+      fixture.select("SELECT 1 FROM sqlite_schema WHERE name='sharing_state'"),
+      isEmpty,
+    );
+    expect(fixture.select('SELECT id FROM files').single['id'], 'f');
+  });
+
   test('failed v4 DDL rolls back the entire migration', () {
     final db = legacy();
     addTearDown(db.close);

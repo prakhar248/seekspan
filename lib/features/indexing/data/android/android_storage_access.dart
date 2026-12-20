@@ -131,6 +131,9 @@ final class AndroidStorageAccess {
     throw const SafAccessException(SafAccessError.invalidRoot);
   }
 
+  Future<bool> probeRoot(String tree, {required String owner}) async =>
+      await _call('probeRoot', {'tree': tree, 'owner': owner}) == true;
+
   Future<bool> hasPersistedRead(String tree, {String? owner}) async {
     final result = await _call('hasRead', {'tree': tree, 'owner': ?owner});
     if (result is bool) return result;

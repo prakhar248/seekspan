@@ -106,11 +106,57 @@ final class IndexingCoordinator {
   ActiveIndexSession? _active;
   Future<void>? _ownOperation;
   bool _disposed = false;
+  Object _generation = Object();
+
+  /// Invalidate in-flight sharing checks across any registration, refresh,
+  /// reconciliation or removal, even if it finishes between two awaits.
+  Object? get accessGeneration =>
+      _disposed || _operations[database] != null ? null : _generation;
+
+  bool _probing = false;
+
+  /// An OS provider can outlive the caller's deadline. Keep the slot until
+  /// the underlying probe settles, even after the caller has failed closed.
+  Future<bool> availableForSharing(IndexedRoot root) {
+    if (_probing) return Future.value(false);
+    _probing = true;
+    return _probe(root)
+        .whenComplete(() => _probing = false)
+        .timeout(const Duration(seconds: 2), onTimeout: () => false);
+  }
+
+  Future<bool> _probe(IndexedRoot root) async {
+    final generation = accessGeneration;
+    if (generation == null ||
+        root.status != IndexedRootStatus.indexed ||
+        root.lastIndexedAt == null ||
+        root.platform != platform) {
+      return false;
+    }
+    try {
+      final owner = root.safOwner;
+      if (platform == IndexedPlatform.android) {
+        if (owner == null ||
+            owner.isEmpty ||
+            (await _roots.forClaim(root.locator, owner))?.safOwner != owner) {
+          return false;
+        }
+        if (_storage != null) {
+          return await _storage.probeRoot(root.locator, owner: owner) &&
+              generation == accessGeneration;
+        }
+      }
+      return await hasAccess(root) && generation == accessGeneration;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<T> _exclusive<T>(Future<T> Function() action) {
     if (_disposed) throw IndexOutcome.disposed;
     if (_operations[database] != null) throw IndexOutcome.busy;
     final done = Completer<void>();
+    _generation = Object();
     _ownOperation = _operations[database] = done.future;
     return Future.sync(action).whenComplete(() {
       _operations[database] = null;

@@ -85,3 +85,57 @@ CREATE TABLE peer_trust (
   revoked_at INTEGER
 ) STRICT;
 ''';
+
+// Absence is denial. The revision covers even a withdrawal and identical
+// re-grant within the same clock tick.
+const createSharing = '''
+CREATE TABLE sharing_state (
+  singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+  revision INTEGER NOT NULL CHECK(revision>=0)
+) STRICT;
+INSERT INTO sharing_state VALUES(1,0);
+
+CREATE TABLE peer_root_grants (
+  device_id TEXT NOT NULL REFERENCES peer_trust(device_id) ON DELETE CASCADE,
+  root_id TEXT NOT NULL REFERENCES indexed_roots(id) ON DELETE CASCADE,
+  search_metadata INTEGER NOT NULL CHECK(search_metadata=1),
+  retrieve_file INTEGER NOT NULL CHECK(retrieve_file IN (0,1)),
+  created_at INTEGER NOT NULL,
+  modified_at INTEGER NOT NULL CHECK(modified_at>=created_at),
+  PRIMARY KEY(device_id,root_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX grants_by_root ON peer_root_grants(root_id);
+
+CREATE TRIGGER clear_relationship_grants
+AFTER UPDATE OF revoked_at,bundle,local_id,local_attempt,remote_attempt ON peer_trust
+BEGIN
+  DELETE FROM peer_root_grants WHERE device_id=OLD.device_id;
+  SELECT RAISE(ABORT,'grant cleanup failed')
+    WHERE EXISTS(SELECT 1 FROM peer_root_grants WHERE device_id=OLD.device_id);
+END;
+
+CREATE TRIGGER clear_rebound_grants
+AFTER UPDATE OF saf_owner,locator,platform ON indexed_roots
+WHEN NEW.saf_owner IS NOT OLD.saf_owner OR NEW.locator<>OLD.locator OR NEW.platform<>OLD.platform
+BEGIN
+  DELETE FROM peer_root_grants WHERE root_id=OLD.id;
+END;
+
+CREATE TRIGGER sharing_publication AFTER UPDATE OF status,last_indexed_at ON indexed_roots
+WHEN EXISTS(SELECT 1 FROM peer_root_grants WHERE root_id=NEW.id)
+BEGIN
+  UPDATE sharing_state SET revision=revision+1;
+END;
+CREATE TRIGGER sharing_insert AFTER INSERT ON peer_root_grants
+BEGIN
+  UPDATE sharing_state SET revision=revision+1;
+END;
+CREATE TRIGGER sharing_update AFTER UPDATE ON peer_root_grants
+BEGIN
+  UPDATE sharing_state SET revision=revision+1;
+END;
+CREATE TRIGGER sharing_delete AFTER DELETE ON peer_root_grants
+BEGIN
+  UPDATE sharing_state SET revision=revision+1;
+END;
+''';

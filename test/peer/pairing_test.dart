@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:seekspan/core/database/database_service.dart';
 import 'package:seekspan/core/networking/discovery/discovery.dart';
 import 'package:seekspan/core/networking/endpoint.dart';
 import 'package:seekspan/core/networking/protocol/diagnostic_http.dart';
@@ -11,72 +10,10 @@ import 'package:seekspan/core/networking/transport/diagnostic_transport.dart';
 import 'package:seekspan/core/security/identity/identity.dart';
 import 'package:seekspan/features/devices/application/devices_controller.dart';
 import 'package:seekspan/features/devices/application/pairing_policy.dart';
-import 'package:seekspan/features/devices/data/peer_registry.dart';
-
 import 'package:seekspan/core/networking/protocol/qr_invitation.dart';
 import 'package:seekspan/core/networking/qr_exchange.dart';
-import 'package:seekspan/features/devices/application/qr_pairing.dart';
 
-import 'memory_store.dart';
-
-Future<LanEndpoint> free() async {
-  final s = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-  final result = LanEndpoint.loopback(s.port);
-  await s.close();
-  return result;
-}
-
-class _Lab {
-  _Lab(this.path);
-  final String path;
-  final identity = DeviceIdentityService(MemoryStore());
-  late DatabaseService db;
-  late PeerRegistry registry;
-  late PairingPolicy policy;
-  late QrPairing qr;
-  late PeerCertificate cert;
-  late PeerTransport transport;
-  late LanEndpoint endpoint;
-  Duration elapsed = Duration.zero;
-  String get id => cert.bundle.id;
-  PublicOffer get offer => (attempt: requestId(), bundle: cert.bundle);
-  Future<void> open() async {
-    db = await DatabaseService.open(databasePath: path);
-    registry = PeerRegistry(db);
-    cert = await registry.openLocal(identity);
-    policy = PairingPolicy(
-      registry,
-      () {},
-      () => transport.invalidate(),
-      elapsed: () => elapsed,
-    );
-    await policy.load();
-    policy.activate(cert.bundle);
-    endpoint = await free();
-    qr = QrPairing(policy, elapsed: () => elapsed);
-    transport = PeerTransport(endpoint, cert, qr, () {});
-    await transport.listen();
-  }
-
-  Future<void> close() async {
-    qr.cancel();
-    policy.deactivate();
-    await transport.close();
-    await policy.drain();
-    cert.dispose();
-    await db.close();
-  }
-
-  Future<void> restart() async {
-    await close();
-    await open();
-  }
-
-  void approve() => policy.approve(policy.attempt!, comparedAllDigits: true);
-  Future<void> confirm() => policy.confirm(policy.attempt!, transport);
-  Future<PairAction?> ping(_Lab other) =>
-      transport.send(other.endpoint, policy.trustedPin(other.id)!);
-}
+import 'peer_lab.dart';
 
 class _Provisional implements PeerPolicy {
   _Provisional(this.pin);
@@ -111,9 +48,9 @@ class _Link implements DiscoveryLink {
 
 void main() {
   late Directory dir;
-  late _Lab a, b;
-  Future<_Lab> create(String name) async {
-    final lab = _Lab('${dir.path}/$name.db');
+  late PeerLab a, b;
+  Future<PeerLab> create(String name) async {
+    final lab = PeerLab('${dir.path}/$name.db');
     await lab.open();
     addTearDown(lab.close);
     return lab;
@@ -125,13 +62,13 @@ void main() {
     a = await create('a');
     b = await create('b');
   });
-  void begin(_Lab left, _Lab right) {
+  void begin(PeerLab left, PeerLab right) {
     final one = left.offer, two = right.offer;
     left.policy.begin(one, two, right.endpoint);
     right.policy.begin(two, one, left.endpoint);
   }
 
-  Future<void> pair(_Lab left, _Lab right) async {
+  Future<void> pair(PeerLab left, PeerLab right) async {
     begin(left, right);
     left.approve();
     right.approve();
@@ -141,8 +78,8 @@ void main() {
   }
 
   Future<SecureSocket> client(
-    _Lab caller,
-    _Lab server, {
+    PeerLab caller,
+    PeerLab server, {
     bool anonymous = false,
     SecurityContext? reuse,
   }) async {

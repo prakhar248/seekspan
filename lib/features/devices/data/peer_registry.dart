@@ -14,6 +14,8 @@ final class TrustedPeer {
   final String localId, localAttempt, remoteAttempt;
   final DateTime pairedAt;
   String get id => bundle.id;
+  // Pairing labels are transient and untrusted. Keep the full key alongside.
+  String get displayName => 'Device ${id.substring(0, 8)}';
 
   bool acknowledges(PairMessage msg, DateTime now) =>
       msg.action == PairAction.confirm &&
