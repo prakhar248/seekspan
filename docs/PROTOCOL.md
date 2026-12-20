@@ -1,6 +1,6 @@
 # Peer protocol v1
 
-**Status** — Production pairing and authenticated ping are implemented. The isolated lab retains a different certificate profile. Folder permissions are local. Remote search and retrieval remain proposals.
+**Status** — Production pairing, authenticated ping and authorized live filename search are implemented. The isolated lab retains a different certificate profile. Permission editing remains local. Retrieval is a proposal.
 
 ## Implemented diagnostic profile
 
@@ -58,14 +58,15 @@ Require uncompressed P-256 SPKI, ECDSA with SHA-256 and the production v3 self-s
 
 Use a fresh TLS 1.3 context on each TCP connection. The client trusts only its expected leaf, verifying the fixed production SAN. The server requests and **requires** client certificates with the currently admitted leaves only. Both sides check the actual peer DER, validity and the live admission instance before HTTP processing. An approved pending leaf is restricted to the chosen source IP and pairing messages. A trusted leaf can move between permitted IPs. A pre-commit socket never gains ping privileges.
 
-Reuse the canonical one-message [HTTP framing](#authenticated-https) with Host `peer.seekspan.invalid`, a new correlated request UUID and the same 1,024-byte header and 256-byte body bounds except for the bounded QR claim below. The production routes are strictly limited to the following.
+Reuse the canonical one-message [HTTP framing](#authenticated-https) with Host `peer.seekspan.invalid`, a new correlated request UUID and the same 1,024-byte header and 256-byte body bounds except for the bounded QR claim and search profile below. The production routes are strictly limited to the following.
 
 | Request | Body and response |
 | --- | --- |
 | `POST /v1/pair` | Compact JSON array of five strings in fixed order. Action, sender device ID, receiver device ID, sender attempt UUID and receiver attempt UUID. Request actions are `confirm` and `reject`. The 200 reply preserves the four identifiers in the original order and substitutes `committed` or `rejected`. The decoder also recognizes `pending` as a non-success. Manual pairing admits no candidate pin before approval. QR bootstrap has a distinct claim-only admission. |
+| `POST /v1/search` | Trusted connection plus separate effective grants. See [Search](#search) for the route-specific body limits. |
 | `POST /v1/ping` | Same exact ping and pong as the lab. Both sides need an active trusted admission. No identity, index information, permissions, file data or counts appear in the body. |
 
-Close on any authentication, framing, scope, authorization or timeout failure. No redirects or unprotected HTTP. An approved negative decision can close the connection before a reply is delivered. Rejection before verification stays local. Treat connection loss as inconclusive.
+Close on any authentication, framing, scope or timeout failure. A trusted search can return a uniform denial. No redirects or unprotected HTTP. An approved negative decision can close the connection before a reply is delivered. Rejection before verification stays local. Treat connection loss as inconclusive.
 
 ### QR bootstrap v1
 
@@ -98,47 +99,33 @@ Admission allows four inbound connections including pending handshakes, up to tw
 
 [Folder permissions](adr/0010-peer-root-sharing.md) add no routes or wire fields. Discovery, public offers, QR claims, approval messages, confirmation receipts and trusted ping reveal no grants. Keep local consent operations inaccessible to the network.
 
-For a future data request, mint the internal identity only on the inbound verified TLS connection after the exact leaf and live trusted admission checks. Never select a peer by a request field. Reject unknown fields and malformed filters. Intersect any permitted restriction with the authorized scope before ranking, lookahead, counts and serialization. An empty scope cannot trigger a local unrestricted query. Do not reveal whether a root or file exists. Collapse denials to `not_available`.
-
-The internal first-page query accepts no cursor. Reject peer-supplied local cursors. Any later continuation scheme must bind an opaque, integrity-protected or server-held token to the authenticated relationship, canonical query, filters, ordering, authorized roots, authorization revision, publication state and expiry. Reject changes and recheck storage and trust for each page. Before handing any response to TLS, revalidate the original decision and check its live generation in the submission turn. Discard stale results, even after SQL or encoding succeeded.
-
-## Proposed data protocol
-
-Only the following sections describe future access to data. Each operation will need a separate current root grant and a new authenticated channel. Pairing alone grants zero roots.
+Only the production inbound transport creates the identity after checking the exact TLS leaf and current trusted admission. No client-supplied identity, source, root selector, sort expression or SQL is accepted. The local sharing service checks the current relationship, coordinator and durable revision and intersects live native access with grants. Both SQL streams apply the restriction before ranking and limiting. An empty scope never runs an owner query. Recheck the original decision after encoding and test its live generation in the same synchronous call as TLS submission. See [ADR 0011](adr/0011-live-federated-search.md).
 
 ## Requests and replies
 
-Data requests carry a fresh `Seekspan-Request-Id` header (a random UUID). Echo it on the authenticated response, including errors when a valid ID is available. An ID correlates work and responses. Authorization always derives from the live connection and current grants. Discard replies for cancelled, timed-out or superseded requests. Use UTF-8 JSON for control messages and the binary format below for successful retrieval. Peers must bound input **before** decoding it.
-
 ### Search
 
-`POST /v1/search` searches the responder's local index once. The responder never forwards the query. In this exchange, one shareable PDF matches the requested filename substring and extension.
+`POST /v1/search` uses one fresh pinned connection and the existing UUIDv4 `Seekspan-Request-Id` header. The route carries the protocol version. The response must echo the request ID exactly. Use the production HTTP headers in their usual order with Content-Length counting UTF-8 bytes. Reject malformed, unsupported, duplicate, noncanonical, extra or mistyped fields by closing. No compression, redirects, trailing bytes in a frame or connection reuse. The isolated diagnostic decoder rejects the route.
+
+Use compact arrays in Dart jsonEncode form, without a BOM, objects, whitespace outside strings or alternate escapes. Limit nesting to three arrays before decoding. An example exchange follows.
 
 ```json
-{"query":"budget","extension":"pdf","limit":25}
+["budget",".pdf",20,null]
 ```
 
 ```json
-{
-  "results": [
-    {"fileId":"9c135db37ed6c7a999a25f8040214ee0","name":"Budget.pdf","sizeBytes":41208}
-  ],
-  "truncated":false
-}
+[[["9c135db37ed6c7a999a25f8040214ee0","Budget.pdf",41208,null]],null]
 ```
 
-| Field | Proposed semantics |
-| --- | --- |
-| `query` | Literal substring of the display filename. Treat search operators and wildcard characters as ordinary text. |
-| `extension` | Optional final extension without a leading dot. Match the entire extension. Apply both predicates when supplied. An extension-only query is valid. Reject requests with neither a nonempty query nor an extension. |
-| Matching | Apply the same case-insensitive comparison locally and remotely. Freeze Unicode normalization, folding and dotfile rules with shared fixtures before interoperability testing. |
-| `limit`, `truncated` | Proposed range 1–100, default 25. Set `truncated` if eligible matches exceed the count or encoded response budget. An empty successful search returns an empty array. There is no cursor in v1. |
-| `fileId` | A random opaque 128-bit identifier encoded as 32 lowercase hex digits. It is scoped to the owner device and cannot be reused for a different file after retirement. |
-| `name`, `sizeBytes` | A display-only filename and a nonnegative indexed byte count or `null` when unknown. Treat the size as a hint. Send only rows currently eligible under the requesting peer's grants. |
+- A request occupies at most 4,096 bytes. Fields in order are a nonblank literal filename term, nullable final-extension filter, page size from 1 to 20, and nullable continuation. Each input string for matching accepts at most 512 UTF-16 code units and well-formed scalars without NUL. The term also has a 1,536-byte cap and the filter a 128-byte cap. Trim terms and fold only ASCII A–Z. Trim and lowercase the extension, remove one leading dot and reject further dots. Empty means extensionless. Null means all extensions. See [filename semantics](adr/0006-local-filename-search.md).
+- A 200 reply occupies at most 6,144 bytes. A successful pair of fields contains the array of rows and a nullable next handle. Each row is a lowercase 32-hex opaque ID, original basename, nullable nonnegative integer size in bytes and nullable integer UTC epoch milliseconds within Dart DateTime range. Integers use signed 64-bit range. Limit names to 512 UTF-16 code units and 1,536 bytes. Reject empty or dot names, slash, backslash, colon, C0, DEL, U+202A–202E, U+2066–2069 and invalid scalars. Unsafe metadata fails the page closed.
+- Recompute extension and exact, prefix or substring classification from the basename. Validate query consistency, page size, unique IDs, strictly increasing band, folded UTF-8 name and ID order, including across loaded pages. A reply supplies no attribution, trust, root label or ID, locator, capability, content or total count. Use the authenticated peer and local registry.
+- An authorized empty result is `[[],null]`. Denials, invalid or expired continuation state and unavailable scope share `["not_available"]`. A connection failure may instead close without a response. No root-specific errors.
+- A page can end early at the byte budget. A non-null successor requires at least one hit. Continue with exactly the same inputs and that 32-lowercase-hex handle. Never supply a local keyset. Handles expire after two minutes, are single use and subject to eviction. Bind the v1 query, limit, relationship, effective root IDs, revision and publication as described in [the pagination contract](adr/0011-live-federated-search.md#continuations-and-consistency). A change requires a fresh search. No forwarding to third devices.
 
-The initiator attaches the authenticated responder's `deviceId` to each result. Aggregate by `(deviceId, fileId)`, even when display names coincide. Keep successful responses if another device fails and surface each peer's completion, timeout or failure separately. Do not persist remote result catalogs for offline search.
+## Proposed data protocol
 
-Proposed decoder caps are 4 KiB per search request, 256 UTF-8 bytes per query, 64 per extension, and 256 KiB per encoded response. Enforce deadlines and bounded fan-out at the origin and concurrency limits at the responder. Determine final budgets on both target devices.
+The remaining retrieval and error formats are future work. They do not describe search responses.
 
 ### File retrieval
 

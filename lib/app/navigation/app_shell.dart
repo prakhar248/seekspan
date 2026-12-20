@@ -90,6 +90,9 @@ class _AppShellState extends State<AppShell> {
   _Destination _selected = _Destination.search;
 
   void _select(int index) {
+    if (_selected == _Destination.search && index != _selected.index) {
+      widget.services.search.leaveScreen();
+    }
     setState(() => _selected = _Destination.values[index]);
   }
 

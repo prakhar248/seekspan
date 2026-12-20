@@ -1,6 +1,6 @@
 # ADR 0003 — Federate search across online peers
 
-**Status** — Proposed for v0.1.0.
+**Status** — Accepted for live search. [ADR 0011](0011-live-federated-search.md) details the implementation.
 
 ## Context
 

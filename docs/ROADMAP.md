@@ -1,6 +1,6 @@
 # Roadmap
 
-Seekspan supports local indexing and filename search on Windows and Android. These versions describe the intended order of work. Dates, dependencies and platform support beyond Windows and Android remain open.
+Seekspan supports local indexing and opt-in federated filename search on Windows and Android. These versions describe the intended order of work. Dates, dependencies and platform support beyond Windows and Android remain open.
 
 | Version | Intended outcome | Evidence to review |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Seekspan supports local indexing and filename search on Windows and Android. The
 
 1. **Local index and search.** Maintain the Windows and Android workflows from explicit selection through SQLite publication and local search. Verify retention after access loss and clean up interrupted registrations.
 2. **Peer trust and grants.** [Secure pairing and persistent trust](adr/0008-production-pairing.md), [Windows-Android QR pairing](adr/0009-qr-pairing.md) and the local security review and fixes are complete. The operator paired both release apps using the OnePlus camera. Track [remaining physical checks](TESTING.md#qr-pairing), key custody and Android target 37 consent separately. [Directional folder permissions](adr/0010-peer-root-sharing.md), offline withdrawal and internal scope enforcement are implemented. See [validation](TESTING.md#folder-sharing). Pairing alone grants no access to data.
-3. **Federated queries.** Next, add a bounded authenticated filename operation with a minimal result projection and submission-time revalidation. Search each authorized index under the peer's grants. Combine results with source attribution, deadlines and partial failure reporting.
+3. **Federated queries.** Implemented [live federated search](adr/0011-live-federated-search.md). Review [timing and device evidence](TESTING.md#live-federated-search), repeat slow-link and address-change tests, and investigate latency tails before committing to a service target.
 4. **Verified retrieval.** Pull a file in each direction, stream to a user-selected destination, verify the digest and exercise cancellation, access withdrawal and destination errors.
 5. **Release evidence.** Complete the two-device acceptance run, benchmark the targets and record limitations against the corresponding build.
 

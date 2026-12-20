@@ -7,6 +7,9 @@ import '../../../core/networking/discovery/discovery.dart';
 import '../../../core/networking/endpoint.dart';
 import '../../../core/networking/protocol/diagnostic_http.dart';
 import '../../../core/networking/public_exchange.dart';
+import '../../../core/networking/protocol/search_message.dart';
+import '../../search/application/federated_search_coordinator.dart';
+import '../../search/data/remote_search_handler.dart';
 import '../../../core/networking/transport/diagnostic_transport.dart';
 import '../../../core/security/credentials/platform_store.dart';
 import '../../../core/security/identity/identity.dart';
@@ -15,7 +18,7 @@ import '../../../core/networking/protocol/qr_invitation.dart';
 import 'pairing_policy.dart';
 import 'qr_pairing.dart';
 
-class DevicesController extends ChangeNotifier {
+class DevicesController extends ChangeNotifier implements SearchNetwork {
   DevicesController(
     this._registry,
     this._identity, {
@@ -56,6 +59,7 @@ class DevicesController extends ChangeNotifier {
   PeerIssue? issue;
   LanEndpoint? get local => _transport?.local;
   PublicBundle? get publicIdentity => _certificate?.bundle;
+  @override
   bool get enabled => local != null && !changing;
   bool get changing => _starting != null || _stopping != null;
   bool get exchanging => _exchange != null;
@@ -123,6 +127,7 @@ class DevicesController extends ChangeNotifier {
       issue = PeerIssue.networkLost;
       unawaited(disable());
     });
+    transport.onSearch = searchHandler?.handle;
     await transport.listen();
     if (generation != _generation) return;
     try {
@@ -144,6 +149,8 @@ class DevicesController extends ChangeNotifier {
   });
   Future<void> _stop() async {
     _generation++;
+    _verified.clear();
+    searchHandler?.clear();
     _refresh?.cancel();
     _exchange?.close();
     _exchange = null;
@@ -277,9 +284,73 @@ class DevicesController extends ChangeNotifier {
     checking = id;
     _notify();
     await _transport!.send(remote, pin);
+    if (enabled && policy.trustedPin(id) == pin) _verified[id] = remote;
   });
 
+  RemoteSearchHandler? searchHandler;
+  final _verified = <String, LanEndpoint>{};
+
+  @override
+  Map<String, String> get searchPeers => {
+    for (final p in policy.peers)
+      if (policy.current(p)) p.id: p.displayName,
+  };
+
+  @override
+  Future<SearchReply> requestPage(
+    String id,
+    SearchRequest request,
+    SearchCancellation cancel,
+  ) async {
+    final transport = _transport;
+    final pin = policy.trustedPin(id);
+    if (!enabled || transport == null || pin == null) {
+      throw TransportFailure.closed;
+    }
+    final candidates = <String, LanEndpoint>{};
+    void consider(LanEndpoint endpoint) {
+      if (transport.local.permits(endpoint.address)) {
+        candidates['${endpoint.address.address}:${endpoint.port}'] = endpoint;
+      }
+    }
+
+    if (_verified[id] case final last?) consider(last);
+    for (final record in discovery.observations) {
+      if (record.version == 1) consider(record.endpoint);
+    }
+    var failure = TransportFailure.disconnected;
+    for (final endpoint in candidates.values.take(3)) {
+      if (cancel.cancelled ||
+          !enabled ||
+          _transport != transport ||
+          policy.trustedPin(id) != pin) {
+        throw TransportFailure.closed;
+      }
+      try {
+        final reply = await transport.search(endpoint, pin, request, cancel);
+        if (cancel.cancelled ||
+            _transport != transport ||
+            !enabled ||
+            policy.trustedPin(id) != pin) {
+          throw TransportFailure.closed;
+        }
+        _verified[id] = endpoint;
+        return reply;
+      } on TransportFailure catch (e) {
+        if (e != TransportFailure.disconnected &&
+            e != TransportFailure.authentication &&
+            e != TransportFailure.timeout) {
+          rethrow;
+        }
+        failure = e;
+      }
+    }
+    throw failure;
+  }
+
   Future<void> revoke(String id) async {
+    _verified.remove(id);
+    searchHandler?.clear();
     issue = null;
     qr.cancel();
     _exchange?.close();

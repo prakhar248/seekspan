@@ -1,6 +1,6 @@
 # Seekspan architecture
 
-**Status** — The Flutter shell, transactional SQLite indexing engine, local filename search, device pairing, local folder permissions, authenticated connectivity checks and Windows and Android scanners are implemented. The system diagrams describe the planned v0.1.0 application.
+**Status** — The Flutter shell, transactional SQLite indexing engine, local and federated filename search, device pairing, local folder permissions, authenticated connectivity checks and Windows and Android scanners are implemented. The system diagrams describe the planned v0.1.0 application.
 
 ## One index per device
 
@@ -208,9 +208,9 @@ sequenceDiagram
     participant L as Local index
     participant B as Authorized peer
     participant C as Another authorized peer
-    User->>A: Submit filename or extension query
+    User->>A: Select All available devices and enter a filename
     par Local lookup
-        A->>L: Query active roots
+        A->>L: Query published history
         L-->>A: Local matches
     and Peer B
         A->>B: Authenticated search
@@ -227,13 +227,19 @@ Use the same filename and extension semantics for local and remote search. Param
 
 Query authorized online peers concurrently within a bounded fan-out and deadline. Associate each response with the current query and authenticated device, then merge on `(deviceId, fileId)`. Identical filenames on different devices remain distinct. Ignore late responses after cancellation or a new query. Remote results are transient. An unreachable peer's status stays visible alongside matches from devices that answered.
 
+### Production coordination
+
+AppServices attaches a FederatedSearchCoordinator to the existing application-scoped FilenameSearchController and supplies a RemoteSearchHandler to DevicesController. The screen receives display rows with separate local and remote types. This device keeps the original 50-row local pagination. All available devices adds at most two concurrent peer calls, independent of local completion. Single-device mode omits the local lookup. The local folder filter disappears in remote scopes. Changing the query invalidates every old callback immediately. Peer pages stay in memory and have source-specific status and continuation state.
+
+DevicesController reuses the selected interface, current pin objects, discovery observations and successful manual Check hints. The trust list supplies labels. No stable ID goes into discovery. Every page uses a new bounded TLS exchange. At the owner the handler runs the scoped repository against the same exclusive worker as Index. It projects a narrow frame, rechecks authorization and submits synchronously. Read the [decision and limits](adr/0011-live-federated-search.md) and [v1 grammar](PROTOCOL.md#search).
+
 ## Device pairing
 
 The production shell owns one `DevicesController` through `AppServices`. It loads the bounded trusted list through the same exclusive database worker as Index and Search. A corrupt trust record disables networking and preserves local search. The credential service remains lazy. Startup performs no LAN activity. Network resources live across navigation. Hiding, detaching, explicit disablement, exit, loss of the selected interface or invalid local validity stops the session. Restart always starts offline. The interface poll cannot detect a different LAN that retains the same address and interface index.
 
 [QR pairing](adr/0009-qr-pairing.md) is the recommended entry on Windows and Android. The controller owns one QR session alongside the manual exchange. QrPairing wraps the existing admission policy. QrExchange only handles public cards. QrInvitation validates bounded optical data and creates or verifies a proof over both cards and the invitation. A provisional admission is short-lived and claim-only. Successful consumption hands the original deadline and both public offers to PairingPolicy. No database or credential code depends on the onboarding method. The Android view owns CameraX and a single ZXing worker. PairingCode paints a local matrix. Neither adapter decides trust.
 
-In the manual flow the user selects a local private address, then chooses an untrusted discovery hint or types a remote address. `PublicExchange` sends only the public offer while explicitly open. `PairingPolicy` holds the verification and approval state, the current admission objects and the bounded receipt check. `PeerTransport` uses the shared TLS implementation and strict decoder. The production authentication boundary has no index, file or grant route. See [production protocol](PROTOCOL.md#production-pairing-v1) and [ADR 0008](adr/0008-production-pairing.md).
+In the manual flow the user selects a local private address, then chooses an untrusted discovery hint or types a remote address. `PublicExchange` sends only the public offer while explicitly open. `PairingPolicy` holds the verification and approval state, the current admission objects and the bounded receipt check. `PeerTransport` uses the shared TLS implementation and strict decoder. Production search consumes verified inbound evidence. No file-content or grant-edit route exists. See [production protocol](PROTOCOL.md#production-pairing-v1) and [ADR 0008](adr/0008-production-pairing.md).
 
 ```mermaid
 sequenceDiagram
@@ -268,7 +274,7 @@ Schema v5 introduces `peer_root_grants` and the singleton `sharing_state` revisi
 
 The [authorization decision](adr/0010-peer-root-sharing.md) covers current TLS admission, storage, revision, scheduling and publication. The Windows probe uses the same private paths and native opens as refresh. The Android probe checks unique ownership and current read, validates the root with a disposable leased scanner session and closes it without enumerating children. The service suspends checks while Index owns the coordinator slot. This avoids races with registration, removal, reconciliation and refresh.
 
-A future dispatcher must use the scoped query path. `LocalSearchRepository.search` remains the historical owner view. `searchScoped` requires a live allowed scope and filters both ordered SQL streams before limits, then revalidates the result. No handler invokes it in production. See [integration rules](PROTOCOL.md#local-authorization-boundary).
+`LocalSearchRepository.search` remains the historical owner view. `RemoteSearchHandler` uses `searchScopedPage`, which requires a live allowed scope and filters both ordered SQL streams before limits, then revalidates the result. Final admission runs after encoding. See [integration rules](PROTOCOL.md#local-authorization-boundary).
 
 ## File transfer
 

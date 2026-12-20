@@ -1,6 +1,6 @@
 # ADR 0010 — Directional folder permissions
 
-**Status** — Implemented for local configuration and internal authorization. [ADR 0008](0008-production-pairing.md) and [ADR 0009](0009-qr-pairing.md) still define the only production connection operations. The [proposed data protocol](../PROTOCOL.md#proposed-data-protocol) has no handlers.
+**Status** — Implemented for local configuration and internal authorization. At this stage only pairing and ping were available. [ADR 0011](0011-live-federated-search.md) extends this boundary to production search and server-held keysets.
 
 ## What the owner grants
 

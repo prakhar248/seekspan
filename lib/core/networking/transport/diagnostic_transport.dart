@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../../security/identity/identity.dart';
 import '../endpoint.dart';
 import '../protocol/diagnostic_http.dart';
+import '../protocol/search_message.dart';
 
 part 'peer_transport.dart';
 
