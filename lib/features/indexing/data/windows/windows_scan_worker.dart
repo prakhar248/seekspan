@@ -80,6 +80,7 @@ final class _WindowsTraversal {
   final _privateIds = <WindowsFileId>{};
   late String _rootLocator;
   late int _volume;
+  late WindowsFileId _rootId;
   var _files = 0;
   var _directories = 0;
   var _filesSkipped = 0;
@@ -117,7 +118,8 @@ final class _WindowsTraversal {
       enumerate: true,
       excludedIds: _privateIds,
     );
-    _volume = _fs.information(handle).id.volume;
+    _rootId = _fs.information(handle).id;
+    _volume = _rootId.volume;
     _rootLocator = _fs.locatorFor(handle);
     _stack.add(WindowsDirectoryCursor(_fs, handle, ''));
     _guards.removeLast(); // The cursor now owns the listing handle.
@@ -215,6 +217,7 @@ final class _WindowsTraversal {
         locator: '$_rootLocator\\${components.join('\\')}',
         relativePath: components.join('/'),
         sizeBytes: info.size,
+        objectEvidence: info.evidence(_rootId),
         modifiedAtEpochMs: info.modifiedAtEpochMs,
         mimeType: _mimeByExtension[extension],
       ),

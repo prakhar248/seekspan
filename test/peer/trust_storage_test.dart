@@ -47,7 +47,7 @@ PRAGMA user_version=3;
     () async {
       legacy().close();
       final db = await open();
-      expect(db.capabilities.schemaVersion, 5);
+      expect(db.capabilities.schemaVersion, 6);
       final hit = (await LocalSearchRepository(db).search('preserved'))
           .results
           .single;
@@ -93,7 +93,7 @@ PRAGMA user_version=3;
         .toList();
     fixture.close();
     final db = await open();
-    expect(db.capabilities.schemaVersion, 5);
+    expect(db.capabilities.schemaVersion, 6);
     expect(
       await db.select('SELECT * FROM peer_trust ORDER BY device_id'),
       before,
@@ -118,6 +118,60 @@ PRAGMA user_version=3;
         {'id': 'f', 'root_id': 'r'},
       ],
     );
+  });
+
+  test(
+    'v5 to v6 preserves IDs and grant revision without inventing evidence',
+    () async {
+      final old = legacy();
+      old.execute(createPeerTrust);
+      old.execute(createSharing);
+      old.userVersion = 5;
+      final peer = 'a' * 64;
+      old.execute("INSERT INTO peer_trust VALUES(?,?,?,?,?,1,NULL)", [
+        peer,
+        'test',
+        'b' * 64,
+        requestId(),
+        requestId(),
+      ]);
+      old.execute("INSERT INTO peer_root_grants VALUES(?,'r',1,1,1,1)", [peer]);
+      old.close();
+      final db = await open();
+      expect(await db.select('SELECT id, object_evidence FROM files'), [
+        {'id': 'f', 'object_evidence': null},
+      ]);
+      expect(
+        (await db.select('SELECT revision FROM sharing_state'))
+            .single['revision'],
+        1,
+      );
+      expect(
+        (await db.select(
+          'SELECT retrieve_file FROM peer_root_grants WHERE device_id=?',
+          [peer],
+        )).single['retrieve_file'],
+        1,
+      );
+      expect(await db.select('PRAGMA foreign_key_check'), isEmpty);
+    },
+  );
+  test('v6 rollback on staging conflict leaves v5 intact', () {
+    final old = legacy();
+    addTearDown(old.close);
+    old.execute(createPeerTrust);
+    old.execute(createSharing);
+    old.userVersion = 5;
+    old.execute('ALTER TABLE staged_files ADD COLUMN object_evidence TEXT');
+    expect(() => migrateDatabase(old), throwsA(isA<SqliteException>()));
+    expect(old.userVersion, 5);
+    expect(
+      old.select(
+        "SELECT * FROM pragma_table_info('files') WHERE name='object_evidence'",
+      ),
+      isEmpty,
+    );
+    expect(old.select("SELECT id FROM files").single['id'], 'f');
   });
 
   test('v5 failure rolls back schema and preserves v4 data', () {

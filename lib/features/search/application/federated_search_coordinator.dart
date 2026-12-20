@@ -44,7 +44,8 @@ final class SourcePage {
 /// The view never promotes remote data to a local index observation.
 final class ResultView {
   ResultView.local(LocalSearchResult row)
-    : local = row,
+    : reference = null,
+      local = row,
       source = '',
       label = 'This device',
       name = row.name,
@@ -55,7 +56,8 @@ final class ResultView {
       modified = row.modifiedAt,
       match = row.match;
   ResultView.remote(SourcePage page, SearchHit row)
-    : local = null,
+    : reference = row.reference,
+      local = null,
       source = page.id,
       label = page.label,
       name = row.name,
@@ -68,6 +70,7 @@ final class ResultView {
           : DateTime.fromMillisecondsSinceEpoch(row.modifiedMs!, isUtc: true),
       match = row.match;
   final LocalSearchResult? local;
+  final String? reference;
   final String label, source, name, folded, id, extension;
   final int? size;
   final DateTime? modified;

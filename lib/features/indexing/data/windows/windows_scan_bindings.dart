@@ -91,6 +91,75 @@ final class _WindowsApi {
         int Function(Pointer<Utf16>, int, int, Pointer<Void>, int, int, int)
       >('CreateFileW');
 
+  late final createRelative = _nt
+      .lookupFunction<
+        Int32 Function(
+          Pointer<IntPtr>,
+          Uint32,
+          Pointer<_ObjectAttributes>,
+          Pointer<_IoStatusBlock>,
+          Pointer<Int64>,
+          Uint32,
+          Uint32,
+          Uint32,
+          Uint32,
+          Pointer<Void>,
+          Uint32,
+        ),
+        int Function(
+          Pointer<IntPtr>,
+          int,
+          Pointer<_ObjectAttributes>,
+          Pointer<_IoStatusBlock>,
+          Pointer<Int64>,
+          int,
+          int,
+          int,
+          int,
+          Pointer<Void>,
+          int,
+        )
+      >('NtCreateFile');
+
+  late final setInfo = _nt
+      .lookupFunction<
+        Int32 Function(
+          IntPtr,
+          Pointer<_IoStatusBlock>,
+          Pointer<Void>,
+          Uint32,
+          Uint32,
+        ),
+        int Function(int, Pointer<_IoStatusBlock>, Pointer<Void>, int, int)
+      >('NtSetInformationFile');
+
+  late final read = _kernel
+      .lookupFunction<
+        Int32 Function(
+          IntPtr,
+          Pointer<Uint8>,
+          Uint32,
+          Pointer<Uint32>,
+          Pointer<Void>,
+        ),
+        int Function(int, Pointer<Uint8>, int, Pointer<Uint32>, Pointer<Void>)
+      >('ReadFile');
+  late final write = _kernel
+      .lookupFunction<
+        Int32 Function(
+          IntPtr,
+          Pointer<Uint8>,
+          Uint32,
+          Pointer<Uint32>,
+          Pointer<Void>,
+        ),
+        int Function(int, Pointer<Uint8>, int, Pointer<Uint32>, Pointer<Void>)
+      >('WriteFile');
+  late final flush = _kernel
+      .lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+        'FlushFileBuffers',
+      );
+
   late final openFile = _nt
       .lookupFunction<
         Int32 Function(

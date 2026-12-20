@@ -1,0 +1,342 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../../../core/database/database_service.dart';
+import '../../../core/networking/protocol/diagnostic_http.dart';
+import '../../../core/networking/protocol/retrieval.dart';
+import '../../../core/networking/transport/diagnostic_transport.dart';
+import '../../search/application/federated_search_coordinator.dart';
+import '../../search/data/remote_search_handler.dart';
+import '../../sharing/application/sharing_service.dart';
+import '../data/transfer_storage.dart';
+
+typedef FetchFile = Future<void> Function(
+  String peer,
+  String id,
+  FileRequest request,
+  SearchCancellation cancel,
+  FileReceiver receiver,
+);
+
+enum TransferPhase {
+  selecting,
+  connecting,
+  authorizing,
+  transferring,
+  verifying,
+  saving,
+  completed,
+  sent,
+  cancelled,
+  failed,
+  interrupted,
+}
+
+final class TransferSession {
+  TransferSession._(
+    this.id,
+    this.device,
+    this.name,
+    this.total,
+    this.result,
+    this._abort,
+  );
+  final String id, device, name;
+  final int total;
+  final ResultView? result;
+  bool get incoming => result != null;
+  final VoidCallback _abort;
+  final _time = Stopwatch()..start();
+  final _done = Completer<void>();
+  Duration get elapsed => _time.elapsed;
+  Duration _lastUpdate = Duration.zero;
+  int _bytes = 0;
+  int get bytes => _bytes;
+  FileFailure? _error;
+  FileFailure? get error => _error;
+  TransferPhase _phase = TransferPhase.connecting;
+  TransferPhase get phase => _phase;
+  bool _cancelled = false;
+  bool get active => _phase.index < TransferPhase.completed.index;
+  bool get cancellable =>
+      active && !_cancelled && phase != TransferPhase.saving;
+}
+
+/// The network and native worker lifetimes are distinct. A cancelled provider
+/// operation retains its slot until it has actually unwound.
+final class TransferCoordinator extends ChangeNotifier {
+  TransferCoordinator(this._storage, this._fetch);
+  final TransferStorage Function() _storage;
+  final FetchFile _fetch;
+  final _sessions = <TransferSession>[];
+  List<TransferSession> get sessions => List.unmodifiable(_sessions);
+  TransferSession? _incoming, _outgoing;
+  bool _closed = false, _preparing = false;
+  bool get busy => _incoming != null || _closed;
+
+  void _set(TransferSession s, TransferPhase phase) {
+    s._phase = phase;
+    if (!s.active) s._time.stop();
+    if (!_closed) notifyListeners();
+  }
+
+  void _add(TransferSession s, TransferPhase phase) {
+    _sessions.insert(0, s);
+    if (_sessions.length > 20) {
+      _sessions.removeAt(_sessions.lastIndexWhere((x) => !x.active));
+    }
+    _set(s, phase);
+  }
+
+  void _advance(TransferSession s, int count) {
+    s._bytes += count;
+    if (s.bytes == s.total ||
+        s.elapsed - s._lastUpdate >= const Duration(milliseconds: 100)) {
+      s._lastUpdate = s.elapsed;
+      if (!_closed) notifyListeners();
+    }
+  }
+
+  void cancel(TransferSession s) {
+    if (!_sessions.contains(s) || !s.cancellable) return;
+    s._cancelled = true;
+    s._abort();
+    if (!_closed) notifyListeners();
+  }
+
+  void invalidateSource() => _outgoing?._abort();
+  void _guard(TransferSession s) {
+    if (s._cancelled || _closed) throw FileFailure.interrupted;
+  }
+
+  void _failed(TransferSession s, Object error) {
+    if (s._cancelled) {
+      _set(s, TransferPhase.cancelled);
+      return;
+    }
+    s._error = switch (error) {
+      FileFailure() => error,
+      TransportFailure.busy => FileFailure.busy,
+      TransportFailure() => FileFailure.interrupted,
+      _ => FileFailure.storage,
+    };
+    _set(
+      s,
+      s.error == FileFailure.interrupted
+          ? TransferPhase.interrupted
+          : TransferPhase.failed,
+    );
+  }
+
+  Future<void> download(ResultView row) async {
+    if (busy ||
+        row.local != null ||
+        row.reference == null ||
+        row.size == null) {
+      return;
+    }
+    final token = SearchCancellation();
+    final s = _incoming = TransferSession._(
+      requestId(),
+      row.label,
+      row.name,
+      row.size!,
+      row,
+      token.cancel,
+    );
+    TransferStorage? sink;
+    _add(s, TransferPhase.selecting);
+    try {
+      _guard(s);
+      if (!safeDownloadName(s.name) || s.total > maxFileBytes) {
+        throw FileFailure.unavailable;
+      }
+      final destination = sink = _storage();
+      if (!await destination.stage(s.name, s.total)) {
+        _set(s, TransferPhase.cancelled);
+        return;
+      }
+      _guard(s);
+      _set(s, TransferPhase.connecting);
+      final receiver = FileReceiver(s.id, s.total, (bytes) async {
+        _guard(s);
+        if (s.phase != TransferPhase.transferring) {
+          _set(s, TransferPhase.transferring);
+        }
+        _guard(s);
+        try {
+          await destination.write(bytes);
+        } catch (_) {
+          throw FileFailure.storage;
+        }
+        _advance(s, bytes.length);
+      });
+      await _fetch(
+        row.source,
+        s.id,
+        FileRequest(row.id, row.reference!),
+        token,
+        receiver,
+      );
+      _guard(s);
+      _set(s, TransferPhase.verifying);
+      final digest = receiver.finish();
+      if (s.bytes != s.total ||
+          !listEquals(digest, await destination.digest())) {
+        throw FileFailure.integrity;
+      }
+      _guard(s);
+      // The TLS operation is over. Android's external picker can now hide
+      // the app and disable all networking without suspending a live stream.
+      _set(s, TransferPhase.selecting);
+      _guard(s);
+      if (!await destination.pick()) {
+        _set(s, TransferPhase.cancelled);
+        return;
+      }
+      _guard(s);
+      _set(s, TransferPhase.saving);
+      await destination.publish();
+      _set(s, TransferPhase.completed);
+    } catch (e) {
+      _failed(s, e);
+    } finally {
+      try {
+        await sink?.close();
+      } catch (_) {
+        /* Never undo a committed save. */
+      }
+      _incoming = null;
+      s._done.complete();
+      if (!_closed) notifyListeners();
+    }
+  }
+
+  RetrievalHandler serve(
+    DatabaseService db,
+    RemoteSearchHandler search,
+    String Function(String) label,
+  ) => (connection, request, sender) async {
+    if (_preparing || _outgoing != null || _closed || !connection.live) return;
+    _preparing = true;
+    TransferSession? session;
+    TransferStorage? source;
+    var started = false;
+    try {
+      final roots = await db.select('SELECT root_id FROM files WHERE id=?', [
+        request.file,
+      ]);
+      if (roots.length != 1 || !connection.live) return;
+      final root = roots.single['root_id'] as String;
+      final access = await search.sharing.authorize(
+        connection,
+        Capability.retrieveFile,
+        rootId: root,
+      );
+      if (access is! Allowed ||
+          !access.belongsTo(db) ||
+          !search.matches(access, request)) {
+        return;
+      }
+      final row = (await db.select(
+        '''
+          SELECT r.locator AS tree,r.saf_owner,f.locator,f.relative_path,f.name,f.size_bytes,
+                 f.modified_at,f.mime_type,f.object_evidence
+          FROM files f JOIN indexed_roots r ON r.id=f.root_id
+          JOIN peer_root_grants g ON g.root_id=r.id JOIN peer_trust t ON t.device_id=g.device_id
+          CROSS JOIN sharing_state s
+          WHERE f.id=? AND r.id=? AND g.search_metadata=1 AND g.retrieve_file=1
+            AND t.device_id=? AND t.local_attempt=? AND t.revoked_at IS NULL
+            AND r.status='indexed' AND r.last_indexed_at IS NOT NULL AND s.revision=?
+          ''',
+        [
+          request.file,
+          root,
+          access.deviceId,
+          access.relationship,
+          access.revision,
+        ],
+      )).single;
+      final size = row['size_bytes'] as int;
+      if (size < 0 ||
+          size > maxFileBytes ||
+          row['modified_at'] == null ||
+          _closed ||
+          !access.current) {
+        return;
+      }
+      final s = session = _outgoing = TransferSession._(
+        sender.id,
+        label(access.deviceId),
+        row['name'] as String,
+        size,
+        null,
+        sender.cancel,
+      );
+      _add(s, TransferPhase.authorizing);
+      final file = source = _storage();
+      bool live() => !_closed && !s._cancelled && access.current;
+      if (!live()) throw FileFailure.interrupted;
+      if (file is AndroidStorage) {
+        unawaited(sender.stopped.then((_) => file.interrupt()));
+      }
+      await file.open(row);
+      final clock = Stopwatch()..start();
+      var checked = Duration.zero;
+      Future<void> validate() async {
+        if (!live() || !await access.revalidate() || !live()) {
+          throw FileFailure.interrupted;
+        }
+        checked = clock.elapsed;
+      }
+
+      // A stalled writer cannot use an old successful probe after waking.
+      bool admit() =>
+          live() && clock.elapsed - checked < const Duration(seconds: 2);
+      await validate();
+      _set(s, TransferPhase.transferring);
+      started = true;
+      await sender.send(fileHeader(s.id, size), admit);
+      while (s.bytes < size) {
+        if (!live()) throw FileFailure.interrupted;
+        final n = (size - s.bytes).clamp(1, transferChunk);
+        final bytes = await file.read(n);
+        if (bytes.length != n) throw FileFailure.storage;
+        if (clock.elapsed - checked >= const Duration(seconds: 1)) {
+          await validate();
+        }
+        await sender.send(bytes, admit);
+        _advance(s, n);
+      }
+      _set(s, TransferPhase.verifying);
+      final digest = await file.digest();
+      if (digest.length != 32) throw FileFailure.integrity;
+      await validate();
+      await sender.send(digest, admit);
+      _set(s, TransferPhase.sent);
+    } catch (e) {
+      if (session != null) _failed(session, e);
+      if (started) sender.cancel();
+    } finally {
+      try {
+        await source?.close();
+      } catch (_) {
+        /* Best effort after native failure. */
+      }
+      _preparing = false;
+      _outgoing = null;
+      session?._done.complete();
+    }
+  };
+
+  Future<void> close() async {
+    _closed = true;
+    final active = [?_outgoing, ?_incoming];
+    for (final s in active) {
+      if (s.cancellable) s._abort();
+    }
+    await Future.wait(active.map((s) => s._done.future));
+    dispose();
+  }
+}

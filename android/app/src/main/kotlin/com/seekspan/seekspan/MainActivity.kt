@@ -7,6 +7,7 @@ import com.seekspan.seekspan.camera.QrCameraFactory
 import io.flutter.plugin.common.MethodChannel
 import com.seekspan.seekspan.credentials.CredentialChannel
 import com.seekspan.seekspan.storage.SafChannelHandler
+import com.seekspan.seekspan.storage.TransferChannel
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 
@@ -56,6 +57,9 @@ class MainActivity : FlutterFragmentActivity() {
         }
         if (!flutterEngine.plugins.has(CredentialChannel::class.java)) {
             flutterEngine.plugins.add(CredentialChannel())
+        }
+        if (!flutterEngine.plugins.has(TransferChannel::class.java)) {
+            flutterEngine.plugins.add(TransferChannel())
         }
         if (!flutterEngine.plugins.has(SafChannelHandler::class.java)) {
             flutterEngine.plugins.add(SafChannelHandler())

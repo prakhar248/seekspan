@@ -9,6 +9,8 @@ import 'package:seekspan/features/search/presentation/search_screen.dart';
 
 import 'support/ui_fixture.dart';
 
+import 'package:seekspan/features/transfers/application/transfer_coordinator.dart';
+
 class _Network extends ChangeNotifier implements SearchNetwork {
   @override
   bool enabled = true;
@@ -40,6 +42,7 @@ class _Network extends ChangeNotifier implements SearchNetwork {
     int count = 1,
     int start = 0,
     String? next,
+    String? reference,
   }) {
     final call = requests[i];
     call.result.complete(
@@ -51,6 +54,7 @@ class _Network extends ChangeNotifier implements SearchNetwork {
             10,
             10,
             call.req,
+            reference: reference,
           ),
       ], next),
     );
@@ -273,6 +277,50 @@ void main() {
       },
     );
   }
+  testWidgets('only a remote offer enables Download', (t) async {
+    final app = uiFixture();
+    addTearDown(app.close);
+    net = _Network();
+    final tc = TransferCoordinator(
+      () => throw StateError('failed picker'),
+      (_, _, _, _, _) async {},
+    );
+    addTearDown(tc.close);
+    app.search
+      ..attach(net)
+      ..selectSource(all)
+      ..type('note');
+    var opened = false;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SearchScreen(
+            search: app.search,
+            index: app.index,
+            openIndex: () {},
+            transfers: tc,
+            showTransfers: () {
+              opened = true;
+            },
+          ),
+        ),
+      ),
+    );
+    await t.pump(wait);
+    net.respond(0);
+    net.respond(1, reference: 'd' * 32);
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.text('Download'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Download'), findsOneWidget);
+    expect(find.textContaining('Search only'), findsOneWidget);
+    await t.tap(find.text('Download'));
+    expect(opened, isTrue);
+    expect(tc.sessions.single.result!.reference, 'd' * 32);
+  });
   for (final online in [false, true]) {
     testWidgets(
       'remote choices disabled without ${online ? "peers" : "networking"}',

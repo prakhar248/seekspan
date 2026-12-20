@@ -1,5 +1,8 @@
 import 'package:flutter/services.dart';
 
+import '../../features/transfers/application/transfer_coordinator.dart';
+import '../../features/transfers/data/transfer_storage.dart';
+
 import '../../core/database/database_service.dart';
 import '../../core/security/credentials/platform_store.dart';
 import '../../core/security/identity/identity.dart';
@@ -26,6 +29,7 @@ class AppServices {
       ) {
     if (registry != null) _devices = DevicesController(registry, identity);
   }
+  TransferCoordinator? transfers;
   SharingService? _sharing;
   SharingService? get sharing => _sharing;
   DevicesController? _devices;
@@ -125,11 +129,31 @@ class AppServices {
         engine,
         () => devices.enabled,
       );
+      // Do not advertise files or accept pulls on Android versions without
+      // the public provider ancestry check. Index and search still work.
+      final supported = await AndroidStorage.supported();
       devices.searchHandler = RemoteSearchHandler(
         services.sharing!,
         repository,
+        allowRetrieval: supported,
       );
       search.attach(devices);
+      if (!supported) return services;
+      final transfers = services.transfers = TransferCoordinator(
+        () => platformStorage(
+          engine.platform == IndexedPlatform.windows
+              ? engine.protectedPaths
+              : const [],
+        ),
+        devices.fetchFile,
+      );
+      devices.retrievalHandler = transfers.serve(
+        db,
+        devices.searchHandler!,
+        (id) => devices.searchPeers[id] ?? 'Paired device',
+      );
+      services.sharing!.onInvalidated = transfers.invalidateSource;
+      engine.onAccessInvalidated = transfers.invalidateSource;
       return services;
     } catch (_) {
       try {
@@ -146,9 +170,11 @@ class AppServices {
     search.dispose();
     index.dispose();
     try {
+      final transfersDone = transfers?.close();
       final draining = sharing?.close();
       await devices?.close();
       await draining;
+      await transfersDone;
     } finally {
       await identity.close();
       await _shutdown();

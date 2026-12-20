@@ -70,7 +70,7 @@ class _SharingScreenState extends State<SharingScreen> {
             folder == null
                 ? 'Remove all folder permissions for ${widget.peer.displayName}? Pairing will stay active.'
                 : '${widget.peer.displayName} will be able to '
-                      '${retrieval ? 'read actual file contents when transfers become available' : 'search indexed names and metadata while networking is on'} '
+                      '${retrieval ? 'read actual file contents' : 'search indexed names and metadata while networking is on'} '
                       'in “${folder.label}” and its indexed subfolders.\n\n${folderReference(folder.id)}',
           ),
           actions: [
@@ -161,7 +161,7 @@ class _SharingScreenState extends State<SharingScreen> {
                       )
                     else ...[
                       const Text(
-                        'These permissions apply only from this device to this peer. Search works while both devices have networking on. Transfers are unavailable.',
+                        'These permissions apply only from this device to this peer. Search works while both devices have networking on. Downloads also require retrieval permission.',
                       ),
                       const SizedBox(height: 12),
                       const Text(
@@ -305,7 +305,7 @@ class _SharingScreenState extends State<SharingScreen> {
               contentPadding: EdgeInsets.zero,
               title: const Text('Retrieve files'),
               subtitle: const Text(
-                'Allow access to actual file contents when transfers become available. Requires search.',
+                'Allow access to actual file contents. Requires search.',
               ),
               value: retrieve,
               onChanged: _busy || !search || (!retrieve && !folder.available)

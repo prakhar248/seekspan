@@ -97,6 +97,9 @@ final class IndexingCoordinator {
   final DatabaseService database;
   final IndexedPlatform platform;
   final FileScanner _scanner;
+  List<String> get protectedPaths =>
+      (_scanner as WindowsFileScanner).privatePaths;
+  void Function()? onAccessInvalidated;
   final Future<bool> Function(String locator, String? owner) _check;
   final AndroidStorageAccess? _storage;
   final IndexRunRepository _runs;
@@ -157,6 +160,7 @@ final class IndexingCoordinator {
     if (_operations[database] != null) throw IndexOutcome.busy;
     final done = Completer<void>();
     _generation = Object();
+    onAccessInvalidated?.call();
     _ownOperation = _operations[database] = done.future;
     return Future.sync(action).whenComplete(() {
       _operations[database] = null;

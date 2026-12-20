@@ -6,6 +6,8 @@ import '../../indexing/domain/folder_summary.dart';
 import '../../indexing/domain/indexed_root.dart';
 import '../../indexing/presentation/index_controller.dart';
 import '../application/federated_search_coordinator.dart';
+import '../../transfers/application/transfer_coordinator.dart';
+import '../../transfers/data/transfer_storage.dart';
 import 'filename_search_controller.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -14,10 +16,14 @@ class SearchScreen extends StatefulWidget {
     required this.search,
     required this.index,
     required this.openIndex,
+    this.transfers,
+    this.showTransfers,
   });
   final FilenameSearchController search;
   final IndexController index;
   final VoidCallback openIndex;
+  final TransferCoordinator? transfers;
+  final VoidCallback? showTransfers;
 
   @override
   State<SearchScreen> createState() => SearchScreenState();
@@ -88,6 +94,8 @@ class SearchScreenState extends State<SearchScreen> {
                     final root = widget.index.folders[row.local?.rootId];
                     return _ResultRow(
                       row: row,
+                      transfers: widget.transfers,
+                      showTransfers: widget.showTransfers,
                       key: ValueKey((row.source, row.id)),
                       folder: row.local == null
                           ? row.label
@@ -597,11 +605,15 @@ class _ResultRow extends StatelessWidget {
   const _ResultRow({
     super.key,
     required this.row,
+    this.transfers,
+    this.showTransfers,
     required this.folder,
     required this.warning,
     required this.wide,
   });
   final ResultView row;
+  final TransferCoordinator? transfers;
+  final VoidCallback? showTransfers;
   final String folder;
   final String? warning;
   final bool wide;
@@ -660,6 +672,28 @@ class _ResultRow extends StatelessWidget {
                         Text('$folder · $type · $size'),
                         Text('Modified $time'),
                       ],
+                      if (row.local == null && transfers != null)
+                        if (row.reference == null ||
+                            !safeDownloadName(row.name))
+                          const Text('Search only or download unavailable')
+                        else
+                          ListenableBuilder(
+                            listenable: transfers!,
+                            builder: (context, _) => TextButton.icon(
+                              icon: const Icon(Icons.download_outlined),
+                              label: Text(
+                                transfers!.busy
+                                    ? 'Download in progress'
+                                    : 'Download',
+                              ),
+                              onPressed: transfers!.busy
+                                  ? null
+                                  : () {
+                                      transfers!.download(row);
+                                      showTransfers?.call();
+                                    },
+                            ),
+                          ),
                       if (message != null)
                         Text(
                           message,

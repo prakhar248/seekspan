@@ -198,6 +198,11 @@ internal class SafPermissionManager(
         return if (held) "released" else "absent"
     }
 
+    fun leaseOwned(tree: Uri, owner: String) = synchronized(leases) {
+        if (!ownedRead(tree, owner)) fail("accessDenied")
+        lease(tree)
+    }
+
     fun lease(tree: Uri) = synchronized(leases) {
         if (!persisted(tree)) fail("accessDenied")
         leases[tree] = (leases[tree] ?: 0) + 1

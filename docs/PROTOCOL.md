@@ -1,6 +1,6 @@
 # Peer protocol v1
 
-**Status** — Production pairing, authenticated ping and authorized live filename search are implemented. The isolated lab retains a different certificate profile. Permission editing remains local. Retrieval is a proposal.
+**Status** — Production pairing, authenticated ping and authorized live filename search are implemented. The isolated lab retains a different certificate profile. Permission editing remains local. Single-file retrieval is enabled for eligible results.
 
 ## Implemented diagnostic profile
 
@@ -58,11 +58,12 @@ Require uncompressed P-256 SPKI, ECDSA with SHA-256 and the production v3 self-s
 
 Use a fresh TLS 1.3 context on each TCP connection. The client trusts only its expected leaf, verifying the fixed production SAN. The server requests and **requires** client certificates with the currently admitted leaves only. Both sides check the actual peer DER, validity and the live admission instance before HTTP processing. An approved pending leaf is restricted to the chosen source IP and pairing messages. A trusted leaf can move between permitted IPs. A pre-commit socket never gains ping privileges.
 
-Reuse the canonical one-message [HTTP framing](#authenticated-https) with Host `peer.seekspan.invalid`, a new correlated request UUID and the same 1,024-byte header and 256-byte body bounds except for the bounded QR claim and search profile below. The production routes are strictly limited to the following.
+Reuse the canonical one-message [HTTP framing](#authenticated-https) with Host `peer.seekspan.invalid`, a new correlated request UUID and the same 1,024-byte header and 256-byte body bounds except for the bounded QR claim, search and retrieval profiles below. The production routes are strictly limited to the following.
 
 | Request | Body and response |
 | --- | --- |
 | `POST /v1/pair` | Compact JSON array of five strings in fixed order. Action, sender device ID, receiver device ID, sender attempt UUID and receiver attempt UUID. Request actions are `confirm` and `reject`. The 200 reply preserves the four identifiers in the original order and substitutes `committed` or `rejected`. The decoder also recognizes `pending` as a non-success. Manual pairing admits no candidate pin before approval. QR bootstrap has a distinct claim-only admission. |
+| `POST /v1/file/retrieve` | One [binary pull](#file-retrieval) from an eligible search row. |
 | `POST /v1/search` | Trusted connection plus separate effective grants. See [Search](#search) for the route-specific body limits. |
 | `POST /v1/ping` | Same exact ping and pong as the lab. Both sides need an active trusted admission. No identity, index information, permissions, file data or counts appear in the body. |
 
@@ -119,44 +120,32 @@ Use compact arrays in Dart jsonEncode form, without a BOM, objects, whitespace o
 
 - A request occupies at most 4,096 bytes. Fields in order are a nonblank literal filename term, nullable final-extension filter, page size from 1 to 20, and nullable continuation. Each input string for matching accepts at most 512 UTF-16 code units and well-formed scalars without NUL. The term also has a 1,536-byte cap and the filter a 128-byte cap. Trim terms and fold only ASCII A–Z. Trim and lowercase the extension, remove one leading dot and reject further dots. Empty means extensionless. Null means all extensions. See [filename semantics](adr/0006-local-filename-search.md).
 - A 200 reply occupies at most 6,144 bytes. A successful pair of fields contains the array of rows and a nullable next handle. Each row is a lowercase 32-hex opaque ID, original basename, nullable nonnegative integer size in bytes and nullable integer UTC epoch milliseconds within Dart DateTime range. Integers use signed 64-bit range. Limit names to 512 UTF-16 code units and 1,536 bytes. Reject empty or dot names, slash, backslash, colon, C0, DEL, U+202A–202E, U+2066–2069 and invalid scalars. Unsafe metadata fails the page closed.
-- Recompute extension and exact, prefix or substring classification from the basename. Validate query consistency, page size, unique IDs, strictly increasing band, folded UTF-8 name and ID order, including across loaded pages. A reply supplies no attribution, trust, root label or ID, locator, capability, content or total count. Use the authenticated peer and local registry.
+- Recompute extension and exact, prefix or substring classification from the basename. Validate query consistency, page size, unique IDs, strictly increasing band, folded UTF-8 name and ID order, including across loaded pages. An optional fifth string is a fresh 32-lowercase-hex retrieval reference on eligible rows. Omission leaves the result search-only. Older four-field decoders reject extended pages. A reply supplies no attribution, trust, root label or ID, locator, content or total count. Use the authenticated peer and local registry.
 - An authorized empty result is `[[],null]`. Denials, invalid or expired continuation state and unavailable scope share `["not_available"]`. A connection failure may instead close without a response. No root-specific errors.
 - A page can end early at the byte budget. A non-null successor requires at least one hit. Continue with exactly the same inputs and that 32-lowercase-hex handle. Never supply a local keyset. Handles expire after two minutes, are single use and subject to eviction. Bind the v1 query, limit, relationship, effective root IDs, revision and publication as described in [the pagination contract](adr/0011-live-federated-search.md#continuations-and-consistency). A change requires a fresh search. No forwarding to third devices.
 
-## Proposed data protocol
-
-The remaining retrieval and error formats are future work. They do not describe search responses.
-
 ### File retrieval
 
-`GET /v1/files/{fileId}/content` pulls a file after the receiving user selects a result and a destination. Either device can initiate this operation. The request has no body, source path, content URI or destination field. The owner resolves the identifier locally, rechecks the live grant, restricts the opened object to the approved root, and checks readable source state. Return the same `not_available` for an unknown, inaccessible, stale or unshared identifier.
-
-The proposed success response is `200 application/vnd.seekspan.file-v1`. Use an identity-encoded, self-delimited HTTP message (known Content-Length, valid chunked framing, or a correctly ended HTTP/2 stream). The body is the file bytes immediately followed by **exactly 32 bytes** of binary SHA-256 digest computed over those bytes. A zero-byte file still carries its digest. The optional `Seekspan-File-Size` header is a decimal file byte count from the opened source, excluding the digest. Omit it when the provider cannot supply a size.
-
-- The sender opens the source once, streams bounded chunks and hashes the bytes it sends. Abort on read failure, detectable source change, loss of access or cancellation. Never append a successful digest after a read failure.
-- The receiver reserves the last 32 bytes of the body while writing and hashing previous bytes in private temporary storage. Check its local byte and space limits throughout, including when size is unknown. Display received file bytes and, when available, the expected total. For a complete message, verify the digest and any declared size before publishing.
-- The receiving user chooses the destination. Treat a remote name as display text. Create a new file by default. Permit replacement only with explicit user approval and an adapter that can atomically replace the existing file with verified bytes. Otherwise require a fresh destination. For SAF publication that requires a copy, verify a private copy first, then write to a newly created document. On publication failure clean incomplete output where the provider permits, preserve existing files, and report the outcome. No successful completion is shown until publication finishes.
-- Cancelling closes the request or stream. Both sides release handles and delete temporary output. Midstream failure ends the stream, even when the HTTP status has already been sent. A truncated message, bad digest or size mismatch fails the transfer. A retry starts from byte zero after a fresh authorization check.
-
-## Errors and retries
-
-Before a successful body starts, return the HTTP status and a bounded JSON object on authenticated routes. Only return stable, localizable codes. The requester can generate UI text locally. A stale search result, for example, produces the following response with HTTP 404.
+Send `POST /v1/file/retrieve HTTP/1.1` through a fresh production TLS connection. Use the production JSON request headers with a random UUIDv4. That ID **is** the transfer ID. The request body is exactly 71 ASCII bytes, two canonical lowercase 32-hex strings in file ID then reference order. No path, URI, destination, peer assertion or range. For example
 
 ```json
-{"error":{"code":"not_available","retryable":false}}
+["9c135db37ed6c7a999a25f8040214ee0","2d75cde45ef34bc4b41b663031aadc95"]
 ```
 
-| HTTP | Code | Receiver action |
-| --- | --- | --- |
-| 400 / 413 | `invalid_request` / `limit_exceeded` | Correct the fields or reduce the requested work. |
-| 403 | `forbidden` | Stop this operation. Current peer policy disallows it. |
-| 404 | `not_available` | Drop or refresh the selected result. |
-| 404 | `unsupported_version` | Stop negotiation and show incompatibility. |
-| 429 / 503 | `busy` / `temporarily_unavailable` | A bounded retry with backoff is permissible while the user still wants the result. |
-| 500 | `internal_error` | Report a generic peer failure without disclosing local details. |
+Keep at most 2,048 opaque references in insertion order per source. Accept them for ten minutes of elapsed time, subject to eviction. Bind the search observation to the trusted key, current relationship, file ID, registration and sharing revision. Clear on shutdown or revocation. Repeat the full [live checks](adr/0012-verified-retrieval.md). A reference only identifies a result. Unknown, stale, unauthorized, inaccessible and occupied requests get the same empty 404 or a closed connection. Reject invalid inputs and pending pins by closing. No lookup errors or local names in a reply.
 
-Reject authentication failures at the transport boundary. No application error body is required before a trusted channel exists. A TLS failure, timeout, lost network, user cancellation or integrity failure is a local outcome with its own UI state. Suppress peer paths, URIs, queries, stack traces and key material in all errors.
+A successful response for an empty file starts as follows, with CRLF and a terminating blank line.
 
-## Decisions to validate
+```http
+HTTP/1.1 200 OK
+Content-Type: application/vnd.seekspan.file-v1
+Seekspan-Request-Id: ec45ab21-88fe-4ba5-97ef-10be16e5b1fe
+Content-Length: 32
+Connection: close
 
-Repeat both client and server roles in the signed release configuration before stabilizing v1. Review platform-backed TLS key use, double-sided out-of-band approval and interrupted pairing, untrusted discovery input limits, Unicode fixtures, binary framing, midstream revocation, unknown-size SAF reads and provider publication failures. Select the service type, numerical limits and library bindings after those tests. The architecture, risks and planned tests are recorded in [Architecture](ARCHITECTURE.md), [Threat model](THREAT_MODEL.md) and [Testing](TESTING.md).
+```
+
+- Require exactly those ordered fields with the original UUID. The denial variant uses `404 Not Found` and length 0. Known file length N from the search must match the opened source and be between zero and 8 GiB inclusive. Refuse unknown lengths. Success length is decimal N+32. No separate control frames, compression, chunked encoding or reuse.
+- Read exactly N bytes, then 32 raw bytes of SHA-256 over that content, then require transport EOF. One response per verified connection binds the terminal digest to that request. Abort on a changed source, failed revalidation, short read, different digest, truncated frame, surplus data, wrong ID or cancellation. Never append a digest on failure. There is no remote save acknowledgement.
+- Use at most 64 KiB per native read/write, one outstanding pull and one outstanding sink write. Honor partial TLS writes using readiness notifications. Disable further read notifications while the consumer works. Hash on storage workers. One source and one destination slot per installation, no transfer queue. The existing TCP/TLS limits and three-second request admission remain. After recognition allow 15 seconds without positive send/read progress, four hours overall for the exchange (about 0.57 MiB/s at the cap), and the stricter source probe-age limit. Connection shutdown interrupts pending socket waits.
+- Cancel by closing. A receiver verifies before publication and stops accepting cancellation as the local save begins. Retry starts a new request at byte zero. Search again if the reference expires or the address or policy changes.

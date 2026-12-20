@@ -2,10 +2,16 @@
 
 ## Unreleased
 
+### Verified retrieval
+
+- Added explicit remote Download, live transfer status, cancellation, retry and verified local saves over the existing pinned connection. The source requires current search and retrieval grants. See [usage](README.md#download-a-verified-copy).
+- Added native NTFS handle and Android SAF adapters. Transfers on Android require API 29 or newer. Schema 6 preserves existing metadata, grants and trust. Refresh older Windows publications to capture identity evidence. Update both peers for the optional retrieval reference. No package changes.
+- Added native, fault injection, loopback authorization, migration and UI coverage. See [test results](docs/TESTING.md#verified-retrieval).
+
 ### Live federated search
 
 - Added explicit local, all-device and single-device scopes, source labels, independent outcomes and bounded paging. Search starts locally. See the [two-device instructions](README.md#search-across-devices).
-- Added a pinned, trusted-only filename operation. It enforces directional grants and live storage checks before querying and again before disclosure. Only opaque IDs, filenames, sizes and modification times leave the source as results. No schema or dependency changes. Retrieval is still planned.
+- Added a pinned, trusted-only filename operation. It enforces directional grants and live storage checks before querying and again before disclosure. Only opaque IDs, filenames, sizes and modification times leave the source as results. That milestone introduced no schema or dependency changes.
 - Added protocol, SQLite, loopback TLS race, controller and responsive UI tests and a repeatable [benchmark](docs/TESTING.md#live-federated-search).
 
 ### Folder permissions

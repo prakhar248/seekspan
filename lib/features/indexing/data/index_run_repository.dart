@@ -14,8 +14,8 @@ class IndexRunRepository {
   Future<void> stage(String id, List<ScannedFile> files) =>
       database.admitIndexRequest(
         () => database.executeBatch(
-          '''INSERT INTO staged_files(run_id,locator,name,extension,relative_path,size_bytes,modified_at,mime_type)
-       VALUES(?,?,?,?,?,?,?,?)''',
+          '''INSERT INTO staged_files(run_id,locator,name,extension,relative_path,size_bytes,modified_at,mime_type,object_evidence)
+       VALUES(?,?,?,?,?,?,?,?,?)''',
           files.map(
             (f) => [
               id,
@@ -26,6 +26,7 @@ class IndexRunRepository {
               f.sizeBytes,
               f.modifiedAtEpochMs,
               f.mimeType,
+              f.objectEvidence,
             ],
           ),
         ),

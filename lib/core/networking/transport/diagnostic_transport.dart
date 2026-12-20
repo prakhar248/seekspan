@@ -8,8 +8,10 @@ import '../../security/identity/identity.dart';
 import '../endpoint.dart';
 import '../protocol/diagnostic_http.dart';
 import '../protocol/search_message.dart';
+import '../protocol/retrieval.dart';
 
 part 'peer_transport.dart';
+part 'file_transport.dart';
 
 enum TransportFailure implements Exception {
   closed,
@@ -215,6 +217,11 @@ class _Connection {
   final done = Completer<void>();
   final _stop = Completer<void>();
   bool get cancelled => _stop.isCompleted;
+  Timer? _idle;
+  void arm(Duration limit) {
+    _idle?.cancel();
+    _idle = Timer(limit, cancel);
+  }
 
   Future<RawSecureSocket> authenticate(
     List<Uint8List> pins,
@@ -274,6 +281,7 @@ class _Connection {
 
   void cancel() {
     if (cancelled) return;
+    _idle?.cancel();
     _stop.complete();
     if (raw == null) task?.cancel();
     secure?.close();

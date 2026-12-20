@@ -3,7 +3,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'database_exception.dart';
 import 'database_schema.dart';
 
-const currentSchemaVersion = 5;
+const currentSchemaVersion = 6;
 
 int migrateDatabase(Database database) {
   final version = _readSupportedVersion(database);
@@ -28,6 +28,12 @@ int migrateDatabase(Database database) {
           database.execute(createPeerTrust);
         case 5:
           database.execute(createSharing);
+        case 6:
+          // A v5 path cannot tell us which NTFS object the scanner inspected.
+          database.execute('ALTER TABLE files ADD COLUMN object_evidence TEXT');
+          database.execute(
+            'ALTER TABLE staged_files ADD COLUMN object_evidence TEXT',
+          );
       }
       database.execute('PRAGMA user_version = $target');
     }
