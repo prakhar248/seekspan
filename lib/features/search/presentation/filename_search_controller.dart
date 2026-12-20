@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/database/database_exception.dart';
+import '../application/federated_search_coordinator.dart';
 import '../domain/search_page.dart';
 
 typedef PageLookup = Future<SearchPage> Function(
@@ -16,13 +17,56 @@ typedef PageLookup = Future<SearchPage> Function(
 class FilenameSearchController extends ChangeNotifier {
   FilenameSearchController(this._lookup);
   final PageLookup _lookup;
+  FederatedSearchCoordinator? federation;
+  List<ResultView> _merged = const [];
+  bool get remote => federation?.remote ?? false;
+  int get visibleCount => remote ? _merged.length : length;
+  ResultView visible(int i) => remote ? _merged[i] : ResultView.local(_rows[i]);
+  bool get waiting => loading || (federation?.searching ?? false);
+
+  void attach(SearchNetwork network) {
+    federation = FederatedSearchCoordinator(
+      network,
+      _update,
+      () => _reset(_scope),
+    );
+  }
+
+  void _update() {
+    if (_disposed) return;
+    _merged = remote ? federation!.merge(_rows) : const [];
+    notifyListeners();
+  }
+
+  void selectSource(String target) {
+    final f = federation;
+    if (f == null || _disposed) return;
+    if (target != FederatedSearchCoordinator.local &&
+        (!f.enabled ||
+            f.peers.isEmpty ||
+            (target != FederatedSearchCoordinator.all &&
+                !f.peers.containsKey(target)))) {
+      return;
+    }
+    f.target = target;
+    _reset((text: _scope.text, rootId: null, extension: _scope.extension));
+  }
+
+  void refresh() => _reset(_scope);
+
+  void leaveScreen() {
+    if (remote) selectSource(FederatedSearchCoordinator.local);
+  }
+
   SearchScope _scope = (text: '', rootId: null, extension: null);
   SearchScope get scope => _scope;
   final _rows = <LocalSearchResult>[];
   int get length => _rows.length;
   LocalSearchResult operator [](int index) => _rows[index];
   SearchCursor? _next;
-  bool get hasMore => _next != null;
+  bool get localCapped =>
+      remote && _next != null && length >= FederatedSearchCoordinator.maxHits;
+  bool get hasMore => _next != null && !localCapped;
   bool get loading => _loading;
   bool _loading = false, _running = false, _ready = false, _disposed = false;
   int _generation = 0, _requestId = 0;
@@ -59,6 +103,8 @@ class FilenameSearchController extends ChangeNotifier {
     _scope = value;
     _timer?.cancel();
     _ready = false;
+    federation?.reset();
+    _merged = const [];
     _rows.clear();
     _next = null;
     error = null;
@@ -66,10 +112,26 @@ class FilenameSearchController extends ChangeNotifier {
     notifyListeners();
     if (!_loading || _disposed) return;
     if (debounce) {
-      _timer = Timer(const Duration(milliseconds: 250), _enqueue);
+      _timer = Timer(const Duration(milliseconds: 250), _begin);
+    } else {
+      _begin();
+    }
+  }
+
+  void _begin() {
+    federation?.start(_scope);
+    if (federation?.includesLocal == false) {
+      _loading = false;
+      _update();
     } else {
       _enqueue();
     }
+  }
+
+  void moreSources() {
+    if (waiting) return;
+    federation?.more(_scope);
+    if (hasMore) moreOrRetry();
   }
 
   void moreOrRetry() {
@@ -114,7 +176,7 @@ class FilenameSearchController extends ChangeNotifier {
         _running = false;
         if (generation == _generation) {
           _loading = false;
-          notifyListeners();
+          _update();
         }
         if (_ready) unawaited(_dispatch());
       }
@@ -124,6 +186,9 @@ class FilenameSearchController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    federation?.dispose();
+    _merged = const [];
+    _rows.clear();
     _timer?.cancel();
     super.dispose();
   }

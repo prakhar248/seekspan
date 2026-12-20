@@ -1,3 +1,5 @@
+import '../../../core/filename.dart';
+
 /// A metadata observation. The platform adapter owns the locator's syntax.
 final class ScannedFile {
   const ScannedFile({
@@ -20,9 +22,4 @@ final class ScannedFile {
 }
 
 /// Use the final suffix, except for a leading or trailing dot.
-String scanFileExtension(String name) {
-  final dot = name.lastIndexOf('.');
-  return dot <= 0 || dot == name.length - 1
-      ? ''
-      : name.substring(dot + 1).toLowerCase();
-}
+String scanFileExtension(String name) => finalExtension(name);

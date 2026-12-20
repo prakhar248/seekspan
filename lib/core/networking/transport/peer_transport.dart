@@ -33,7 +33,33 @@ abstract interface class PeerPolicy {
   void authenticated(PeerPin pin);
 }
 
+/// Frame the complete reply first. The handler alone decides whether to
+/// invoke the synchronous submission after its final live authorization.
+typedef SearchHandler = Future<void> Function(
+  AuthenticatedPeer,
+  SearchRequest,
+  void Function() Function(SearchReply) prepare,
+);
+
+final class SearchCancellation {
+  bool _cancelled = false;
+  bool get cancelled => _cancelled;
+  void Function()? _abort;
+  void cancel() {
+    _cancelled = true;
+    _abort?.call();
+  }
+}
+
+final class _SearchCall {
+  _SearchCall(this.request, this.cancel);
+  final SearchRequest request;
+  final SearchCancellation cancel;
+  SearchReply? result;
+}
+
 final class PeerTransport {
+  SearchHandler? onSearch;
   PeerTransport(this.local, this._certificate, this._policy, this.onLost);
   final LanEndpoint local;
   final PeerCertificate _certificate;
@@ -152,8 +178,29 @@ final class PeerTransport {
     PeerPin pin, {
     PairMessage? message,
     PairMessage Function()? claim,
+  }) => _send(remote, pin, message: message, claim: claim);
+
+  Future<SearchReply> search(
+    LanEndpoint remote,
+    PeerPin pin,
+    SearchRequest request,
+    SearchCancellation cancel,
+  ) async {
+    final call = _SearchCall(request, cancel);
+    await _send(remote, pin, search: call);
+    return call.result!;
+  }
+
+  Future<PairAction?> _send(
+    LanEndpoint remote,
+    PeerPin pin, {
+    PairMessage? message,
+    PairMessage Function()? claim,
+    _SearchCall? search,
   }) async {
-    if (_closed) throw TransportFailure.closed;
+    if (_closed || search?.cancel.cancelled == true) {
+      throw TransportFailure.closed;
+    }
     if (!local.permits(remote.address)) throw TransportFailure.scope;
     if (outgoing >= DiagnosticTransport.maxOutgoing) {
       throw TransportFailure.busy;
@@ -164,6 +211,7 @@ final class PeerTransport {
       throw TransportFailure.authentication;
     }
     final c = _Connection(null);
+    search?.cancel._abort = c.cancel;
     _active.add(c);
     try {
       _check(c, pin, remote.address);
@@ -183,7 +231,7 @@ final class PeerTransport {
         _check(c, pin, remote.address);
       }
       final result = await c.bound(
-        _exchange(c, pin, remote.address, requestId(), message),
+        _exchange(c, pin, remote.address, requestId(), message, search),
         deadline,
       );
       _check(c, pin, remote.address);
@@ -197,6 +245,7 @@ final class PeerTransport {
     } catch (_) {
       throw TransportFailure.disconnected;
     } finally {
+      search?.cancel._abort = null;
       c.finish();
       _active.remove(c);
     }
@@ -207,32 +256,74 @@ final class PeerTransport {
     PeerPin pin,
     InternetAddress address,
     String? id,
-    PairMessage? sent,
-  ) async {
+    PairMessage? sent, [
+    _SearchCall? search,
+  ]) async {
     final socket = c.secure!;
     final frame = id == null
         ? DiagnosticHttp.request(production: true)
-        : DiagnosticHttp.response(id, production: true, pair: sent != null);
+        : DiagnosticHttp.response(
+            id,
+            production: true,
+            pair: sent != null,
+            expectedSearch: search?.request,
+          );
     void write(Uint8List data) {
       if (c.cancelled || _closed || socket.write(data) != data.length) {
         throw TransportFailure.disconnected;
       }
     }
 
-    if (id != null) write(DiagnosticHttp.peerRequest(id, sent));
+    if (id != null) {
+      write(
+        search == null
+            ? DiagnosticHttp.peerRequest(id, sent)
+            : DiagnosticHttp.searchRequest(id, search.request),
+      );
+    }
+    var draining = false;
     await for (final event in socket) {
       if (event == RawSocketEvent.closed ||
           event == RawSocketEvent.readClosed) {
+        if (draining) return null;
         break;
       }
       if (event != RawSocketEvent.read) continue;
+      if (draining) throw ProtocolFailure.invalid;
       final bytes = socket.read(
-        DiagnosticHttp.maxHeaders + DiagnosticHttp.maxClaim + 1,
+        DiagnosticHttp.maxHeaders + SearchReply.maxBytes + 1,
       );
       _check(c, pin, address);
       if (bytes == null || !frame.add(bytes)) continue;
       final msg = frame.message;
-      if (msg == null) {
+      if (frame.search case final request?) {
+        final handler = onSearch;
+        if (!pin.trusted || handler == null || id != null) {
+          throw TransportFailure.authentication;
+        }
+        final connection = AuthenticatedPeer._(
+          pin,
+          () => _check(c, pin, address),
+        );
+        var submitted = false;
+        await handler(connection, request, (reply) {
+          final bytes = frame.searchReply(reply);
+          return () {
+            _check(c, pin, address);
+            if (submitted) throw ProtocolFailure.invalid;
+            submitted = true;
+            write(bytes);
+          };
+        });
+        if (!submitted) throw TransportFailure.closed;
+        // Resume the raw event subscription during TLS drain. Waiting for
+        // close inside a paused read event can stall fragmented writes.
+        draining = true;
+        socket.shutdown(SocketDirection.send);
+        continue;
+      } else if (search != null) {
+        search.result = frame.result ?? (throw ProtocolFailure.invalid);
+      } else if (msg == null) {
         if (!pin.trusted) throw TransportFailure.authentication;
         if (id == null && inspectInboundPing != null) {
           await inspectInboundPing!(

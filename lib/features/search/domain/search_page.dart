@@ -1,6 +1,7 @@
 import '../../indexing/domain/indexed_root.dart';
 
-enum FilenameMatch { exact, prefix, substring }
+import '../../../core/filename.dart';
+export '../../../core/filename.dart' show FilenameMatch;
 
 /// Published metadata on this device. Root status is the stored observation.
 final class LocalSearchResult {

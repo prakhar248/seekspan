@@ -200,7 +200,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final enabled = controller?.enabled ?? false;
     return FeaturePage(
       title: 'Devices',
-      description: 'Pairing allows a connection check only. Your files and search index stay private.',
+      description: 'Pairing shares nothing. Allow searches separately in Folder sharing.',
       children: [
         Text(
           'This device · ${defaultTargetPlatform.name}',

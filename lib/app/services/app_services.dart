@@ -13,6 +13,7 @@ import '../../features/indexing/domain/folder_summary.dart';
 import '../../features/indexing/domain/indexed_root.dart';
 import '../../features/indexing/presentation/index_controller.dart';
 import '../../features/search/data/local_search_repository.dart';
+import '../../features/search/data/remote_search_handler.dart';
 import '../../features/search/presentation/filename_search_controller.dart';
 import '../../features/sharing/application/sharing_service.dart';
 import '../../features/sharing/data/sharing_repository.dart';
@@ -124,6 +125,11 @@ class AppServices {
         engine,
         () => devices.enabled,
       );
+      devices.searchHandler = RemoteSearchHandler(
+        services.sharing!,
+        repository,
+      );
+      search.attach(devices);
       return services;
     } catch (_) {
       try {

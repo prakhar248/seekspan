@@ -10,11 +10,81 @@ The Windows x64 milestone smoke test loaded SQLite 3.54.1 in WAL mode, passed th
 
 The packaged Android manifest and both XML resources were checked for the database, WAL, shared-memory and rollback-journal exclusions in legacy backup, cloud backup and device transfer. This check did not exercise an actual backup or transfer.
 
+## Live federated search
+
+### Reproduction and coverage
+
+Use [the walkthrough](../README.md#search-across-devices) with isolated identities, separate app data and a private LAN. Put a common file, device-specific file, Unicode PDF and at least 21 numbered text files in Shared. Put one marker in Private. Index both. Confirm pairing without grants denies both ways. Grant search only for Shared in each direction, check exact names and literal fragments, filter by extension, load another page and repeat after restart. Test an offline peer, renewed discovery, a manual Check and address changes. Withdraw during a query, then repeat after Android loses a persisted read. Local history should survive. A grant on a parent can expose a nested folder, so keep the fixtures as siblings.
+
+- [Protocol tests](../test/peer/search_protocol_test.dart) split UTF-8 packets at every boundary and test size, shape, IDs, route isolation and invalid metadata. [Loopback tests](../test/peer/sharing_test.dart) use two independent temporary SQLite workers and production TLS with synthetic identities. They pause the final storage probe **after framing** a real result, then withdraw, regrant, advance revision, remove, disable, revoke or deny live access. Assertions inspect the caller's actual reply or disconnect. Storage is injected except in explicitly native tests.
+- [Controller and widget tests](../test/federated_search_test.dart) inject responses, errors and timing. They cover two-worker scheduling, cancellation, stale replies, deadlines, retention, source ordering, manual scope changes, a 1280 × 860 light desktop and a 340 × 760 dark layout at 1.75× text. The existing local tests still cover appearance and navigation.
+- December 20, 2026 on Windows x64, branch `feat/federated-search` based on `eb66eb9`, Flutter 3.50.2 stable, Dart 3.14.2. Package resolution, format, analysis, 379 Flutter tests and the separate 221-test peer subset passed. Two Windows skips cover the alternate-platform adapter and a symlink without creation privilege. Android instrumentation on the OnePlus Nord 4, ARM64 Android 16 API 36, passed 31 tests. Two initial temporary debug builds/runs crashed in libdartjni without Flutter's generated plugin registrant. Restoring the generated file and using the ARM64 test build resolved it. No native source change.
+- The production Windows x64 release and ARM64-only Gradle release succeeded. Inspection verified com.seekspan.seekspan, 1.0.0+1, min 24, compile/target 36, v2 Android Debug signature, INTERNET, CHANGE_WIFI_MULTICAST_STATE, CAMERA and the package receiver permission. The packaged legacy backup, cloud and device-transfer rules each exclude the database, WAL, SHM, journal and both SAF ledger files. No backup restore or distribution-key signing test. Ubuntu 24.04 CI uses the same SDK and host commands. Hosted CI was not run.
+
+### Physical LAN observations
+
+A separate release-mode entry point on each platform used temporary Windows app directories and a distinct Android package. The operator selected two actual SAF folders, paired the apps through Devices and controlled sharing and networking. The driver indexed the synthetic NTFS folders, checked the production controllers and native probes, and recorded counts and timings. No trust rows were provisioned through ADB. This was a mixed manual and instrumented test, not a full human walkthrough of every search interaction.
+
+Both devices indexed 1,000 Shared files and one Private file. Both returned uniform denial before sharing. During setup a one-file Windows selection exposed the marker instead of the intended 1,000-file selection. After the operator switched folders, Windows denied during withdrawal, then returned the intended set. The measured restart run checked the local grant count, the ID of the 1,000-file folder and search-only status on each side. Both apps retained pairing and indexes and started offline.
+
+- Both directions returned the unique filename, duplicate and Unicode PDF. Both excluded the unshared marker and returned no result for an incompatible extension. Two 20-row remote pages had 40 distinct IDs. Rapid edits ended at the common query with two results from two sources. Combined pages grew from 50 local + 20 remote to 100 + 40.
+- A directed address Check succeeded on Android. The early Windows attempt failed while the phone was unavailable. Windows recovered through discovery. Neither a physical IP reassignment nor a multicast-disabled manual-only run was performed.
+- A disposable Windows driver committed withdrawal between framing and the final admission check. Android received denial twice. The phone then released its actual test SAF read through the adapter. Windows received denial and Android still returned one historical local hit. With Windows networking stopped, the phone reported a partial answer with the local hit. Both listeners shut down. This exercised a controlled release, not settings-driven provider revocation. No file data field, open operation or retrieval route was used. No independent packet audit was performed.
+- The initial release copies predated a send-drain correction for large replies. The repeat used that correction and preceded the final scoped query planner hint. Host tests and production release builds include the hint. Physical performance is therefore evidence for the instrumented run only. Disposable credentials, indexes, Android packages and fixtures were removed.
+
+### LAN measurements
+
+Both apps were on the same private Wi-Fi /24. Each side used a pinned fresh connection for each request. Four query types in the listed order, 20 successful first pages each way per type, 115 ms between samples, simultaneous bidirectional activity and some host build activity. Times in ms are median / nearest-rank p95 / max from client dispatch through decoded reply, excluding merge and UI. Bytes are UTF-8 JSON bodies. No claim about a population percentile or steady-state reused connections.
+
+| Query | Windows → Android | Android → Windows | Bytes |
+| --- | --- | --- | --- |
+| Exact common text name | 211.2 / 245.9 / 246.0 | 142.5 / 171.0 / 190.7 | 80 |
+| Numbered prefix | 196.9 / 235.8 / 497.5 | 146.5 / 180.4 / 189.7 | 1518 |
+| Internal fragment | 219.8 / 260.9 / 279.3 | 112.2 / 133.2 / 142.9 | 1518 |
+| Miss | 235.6 / 274.5 / 309.6 | 131.2 / 155.9 / 164.2 | 9 |
+
+The repeat was below the proposed 500 ms p95 in all eight cells. In an earlier phone-to-PC run exact p95 reached 827.3 ms with max 1,374.1 ms. That earlier outlier had no phase breakdown. One combined controller sample per device, including the 250 ms debounce, saw first rows / completion at 260 / 482 ms on Windows and 286 / 434 ms on Android, measured by polling at 5 ms. These are state changes, not rendered frame timings.
+
+Instrumented phase snapshots include the ten setup/functional queries as well as 80 benchmark requests per client. Values in milliseconds are upper middle / nearest-rank p95 / max. Owner samples include both exact and broad queries. The owner repository interval includes worker queueing, SQL and mapping. The exchange includes server work. The components overlap and their percentiles cannot be added.
+
+| Phase | Windows | Android |
+| --- | --- | --- |
+| TCP, 90 outgoing each | 7.58 / 37.36 / 82.36 | 9.14 / 23.96 / 38.53 |
+| TLS, 90 outgoing each | 22.65 / 30.80 / 43.19 | 22.26 / 39.42 / 44.11 |
+| Exchange after TLS, 90 each | 183.86 / 221.67 / 472.42 | 101.83 / 156.71 / 172.25 |
+| Initial authorization, 90 inbound each | 7.31 / 10.79 / 12.18 | 33.73 / 43.05 / 48.68 |
+| Scoped repository, 90 each | 3.09 / 6.29 / 27.43 | 11.01 / 17.78 / 23.59 |
+| Projection and framing, 90 each | 0.13 / 0.57 / 0.81 | 0.32 / 1.55 / 2.29 |
+| Final check through submission, 90 each | 6.80 / 9.88 / 11.08 | 24.34 / 33.54 / 48.88 |
+
+Android live authorization took more time than its repository lookup. Two additional repository-side revalidations also run. Keep the security checks. Profile provider scheduling and long-tail network stalls before considering pooling. One-way wire time, render time and timing during publication were not isolated. Production intentionally suspends peer eligibility while the coordinator is busy.
+
+### Windows loopback scaling
+
+Run `flutter test --no-pub tool/benchmark_federated_search_test.dart -r expanded`. The synthetic generator publishes numbered text names via the real worker, uses injected available storage, and compares ordered IDs over real loopback TLS. Each cell is 20 requests, median / nearest-rank p95 / maximum **microseconds**, using 20-row first pages and 105 ms pacing. Local measurements use the owner repository. Loopback includes the full authenticated request. This isolates scale from physical Wi-Fi and native provider effects.
+
+| Rows | Query | Local µs | Fresh loopback µs | Body bytes |
+| --- | --- | --- | --- | --- |
+| 1000 | Exact | 899/2611/3148 | 16042/31182/31550 | 77 |
+| 1000 | Prefix | 964/1260/1273 | 14492/19959/20202 | 1418 |
+| 1000 | Substring | 806/1226/1314 | 12536/15519/18591 | 1418 |
+| 1000 | Miss | 693/925/957 | 12379/18679/23334 | 9 |
+| 10000 | Exact | 1258/1599/1974 | 10602/11879/13482 | 77 |
+| 10000 | Prefix | 747/1254/1353 | 9782/11929/12052 | 1418 |
+| 10000 | Substring | 748/1046/1104 | 9589/11741/13282 | 1418 |
+| 10000 | Miss | 1374/2035/2164 | 9775/11154/12679 | 9 |
+| 100000 | Exact | 14455/16692/17931 | 23685/25760/26397 | 77 |
+| 100000 | Prefix | 763/1310/1466 | 9566/10284/10306 | 1418 |
+| 100000 | Substring | 695/968/1050 | 9177/10613/10921 | 1418 |
+| 100000 | Miss | 15502/16657/17301 | 23719/24585/27120 | 9 |
+
+Before selecting the covering filename index explicitly, 100,000-row prefix loopback p95 was 276,253 µs. The repeat measured 10,284 µs. Host load varied between runs. This change applies only to the scoped read plan and leaves all grant predicates, ranking, publication, worker and durability settings intact.
+
 ## Folder sharing
 
 ### Repeating the checks
 
-Run `flutter test --no-pub test/peer` and the full host suite. The [sharing tests](../test/peer/sharing_test.dart) use temporary SQLite, independent synthetic identities and real pinned loopback TLS. Only a trusted inbound ping supplies the short-lived test context. No endpoint sends results. The [editor checks](../test/peer/sharing_screen_test.dart) use an offline registry, the real database worker and simulated storage. The [migration tests](../test/peer/trust_storage_test.dart) cover v4 preservation and rollback on a v5 DDL collision.
+Run `flutter test --no-pub test/peer` and the full host suite. The [sharing tests](../test/peer/sharing_test.dart) use temporary SQLite, independent synthetic identities and real pinned loopback TLS. Only a trusted inbound ping supplies the short-lived test context. That ping fixture sends no results. See the separate [search endpoint tests](#live-federated-search). The [editor checks](../test/peer/sharing_screen_test.dart) use an offline registry, the real database worker and simulated storage. The [migration tests](../test/peer/trust_storage_test.dart) cover v4 preservation and rollback on a v5 DDL collision.
 
 For physical checks, use disposable installations with two synthetic folders each. Leave ordinary app identities untouched. Run the [manual pairing workflow](#production-pairing) and compare complete keys. Check zero grants on each device. Configure search only for A and confirmed retrieval for B. Restart both, re-enable and authenticate. With an isolated integration driver, inspect decisions locally via the inbound ping test hook and assert the SQL scope. Release only the fixture's own read for B on Android. Check historical local search, live denial and the unaffected A result. Disable both listeners, withdraw A offline, remove B and verify cleanup. Grant A again, revoke the peer and verify deletion. Re-pair from fresh offers. Both sides must start with zero grants and still ping. Remove only the disposable packages, credentials, databases and synthetic files.
 

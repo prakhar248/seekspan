@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import '../../security/identity/identity.dart';
 import 'qr_fields.dart';
+import 'search_message.dart';
 
 enum ProtocolFailure implements Exception { invalid, limit, version }
 
@@ -27,27 +28,39 @@ String requestId() {
 class DiagnosticHttp {
   DiagnosticHttp.request({this.production = false})
     : _expected = null,
-      pair = false;
+      pair = false,
+      expectedSearch = null;
   DiagnosticHttp.response(
     String id, {
     this.production = false,
     this.pair = false,
+    this.expectedSearch,
   }) : _expected = id;
   final bool production;
   bool pair;
+  final SearchRequest? expectedSearch;
+  bool _search = false;
+  SearchRequest? search;
+  SearchReply? result;
   PairMessage? message;
 
   static const maxHeaders = 1024;
   static const maxBody = 256;
   static const maxClaim = 384;
-  int get _limit => production && _expected == null ? maxClaim : maxBody;
+  int get _limit => !production
+      ? maxBody
+      : _expected == null
+      ? (_bodyStart == null || _search ? SearchRequest.maxBytes : maxClaim)
+      : expectedSearch != null
+      ? SearchReply.maxBytes
+      : maxBody;
   static const _ping = '{"type":"ping"}';
   static const _pong = '{"type":"pong"}';
   static final uuid = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
   );
   static final _route = RegExp(
-    r'^POST /v([1-9][0-9]{0,2})/(ping|pair) HTTP/1\.1$',
+    r'^POST /v([1-9][0-9]{0,2})/(ping|pair|search) HTTP/1\.1$',
   );
 
   final String? _expected;
@@ -63,14 +76,14 @@ class DiagnosticHttp {
     String body, {
     bool client = false,
     bool production = false,
-  }) => ascii.encode(
+  }) => utf8.encode(
     [
       first,
       if (client)
         'Host: ${production ? PublicBundle.host : DiagnosticCertificate.host}',
       'Content-Type: application/json',
       if (id != null) 'Seekspan-Request-Id: $id',
-      'Content-Length: ${body.length}',
+      'Content-Length: ${utf8.encode(body).length}',
       'Connection: close',
       '',
       body,
@@ -86,6 +99,21 @@ class DiagnosticHttp {
     client: true,
     production: true,
   );
+  static Uint8List searchRequest(String id, SearchRequest request) => _encode(
+    'POST /v1/search HTTP/1.1',
+    id,
+    request.encode(),
+    client: true,
+    production: true,
+  );
+  Uint8List searchReply(SearchReply reply) {
+    final body = reply.encode();
+    if (utf8.encode(body).length > SearchReply.maxBytes) {
+      throw ProtocolFailure.limit;
+    }
+    return _encode('HTTP/1.1 200 OK', _id, body);
+  }
+
   Uint8List reply(PairMessage? message) =>
       _encode('HTTP/1.1 200 OK', _id, message?.encode() ?? _pong);
   Uint8List pong() => _encode('HTTP/1.1 200 OK', _id, _pong);
@@ -133,6 +161,22 @@ class DiagnosticHttp {
     if (_bytes.length != offset + _length) throw ProtocolFailure.invalid;
     if (_unsupported) throw ProtocolFailure.version;
     // Exact JSON grammar rejects duplicate keys, type confusion and extras.
+    if (_search || expectedSearch != null) {
+      try {
+        if (!production || pair || _bytes[offset] != 91) {
+          throw ProtocolFailure.invalid;
+        }
+        final body = utf8.decoder.convert(_bytes, offset);
+        if (_search) {
+          search = SearchRequest.parse(body);
+        } else {
+          result = SearchReply.parse(body, expectedSearch!);
+        }
+        return true;
+      } catch (_) {
+        throw ProtocolFailure.invalid;
+      }
+    }
     final body = String.fromCharCodes(_bytes, offset);
     if (pair) {
       message = PairMessage.parse(body, reply: _expected != null);
@@ -156,7 +200,8 @@ class DiagnosticHttp {
         throw ProtocolFailure.invalid;
       }
       pair = route[2] == 'pair';
-      if (pair && !production) throw ProtocolFailure.invalid;
+      _search = route[2] == 'search';
+      if ((pair || _search) && !production) throw ProtocolFailure.invalid;
       _unsupported = route[1] != '1';
     } else if (first != 'HTTP/1.1 200 OK') {
       throw ProtocolFailure.invalid;
@@ -179,7 +224,12 @@ class DiagnosticHttp {
     if (!RegExp(r'^[1-9][0-9]*$').hasMatch(count)) {
       throw ProtocolFailure.invalid;
     }
-    if (count.length > 3 || int.parse(count) > (pair ? _limit : maxBody)) {
+    final cap = _search || expectedSearch != null
+        ? _limit
+        : pair && _expected == null
+        ? maxClaim
+        : maxBody;
+    if (count.length > 4 || int.parse(count) > cap) {
       throw ProtocolFailure.limit;
     }
     _length = int.parse(count);

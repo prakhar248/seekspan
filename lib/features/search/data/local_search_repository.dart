@@ -1,3 +1,4 @@
+import '../../../core/filename.dart';
 import '../../../core/database/database_exception.dart';
 import '../../../core/database/database_service.dart';
 import '../../indexing/domain/indexed_root.dart';
@@ -19,14 +20,31 @@ final class LocalSearchRepository {
     int requestId = 0,
   }) => _search(text, extension, rootId, limit, after, requestId, null);
 
-  /// Internal first page only. No peer cursor or unscoped fallback. Results
-  /// remain local and require final validation before any future submission.
+  /// Empty scope never falls through to an owner query.
   Future<List<LocalSearchResult>> searchScoped(
     AccessDecision decision,
     String text, {
     String? extension,
     String? rootId,
     int limit = 50,
+  }) async =>
+      (await searchScopedPage(
+        decision,
+        text,
+        extension: extension,
+        rootId: rootId,
+        limit: limit,
+      ))?.results ??
+      const [];
+
+  /// Only a server-held keyset may be supplied here. Null means denial.
+  Future<SearchPage?> searchScopedPage(
+    AccessDecision decision,
+    String text, {
+    String? extension,
+    String? rootId,
+    int limit = 50,
+    SearchCursor? after,
   }) async {
     if (decision is! Allowed ||
         decision.capability != Capability.searchMetadata ||
@@ -35,20 +53,18 @@ final class LocalSearchRepository {
         (rootId != null && !decision.rootIds.contains(rootId)) ||
         !await decision.revalidate() ||
         !decision.current) {
-      return const [];
+      return null;
     }
     final page = await _search(
       text,
       extension,
       rootId,
       limit,
-      null,
+      after,
       0,
       decision,
     );
-    return await decision.revalidate() && decision.current
-        ? page.results
-        : const [];
+    return await decision.revalidate() && decision.current ? page : null;
   }
 
   Future<SearchPage> _search(
@@ -64,12 +80,8 @@ final class LocalSearchRepository {
     _validateText(text);
     if (extension != null) _validateText(extension);
     if (rootId != null) _validateText(rootId);
-    final term = text.trim().replaceAllMapped(
-      RegExp('[A-Z]'),
-      (m) => m[0]!.toLowerCase(),
-    );
-    var suffix = extension?.trim().toLowerCase();
-    if (suffix != null && suffix.startsWith('.')) suffix = suffix.substring(1);
+    final term = foldName(text.trim());
+    final suffix = normalizeExtension(extension);
     if (suffix != null && suffix.contains('.')) throw _invalid;
     final scope = (text: term, extension: suffix, rootId: rootId);
     if (after != null && after.scope != scope) throw _invalid;
@@ -108,14 +120,19 @@ final class LocalSearchRepository {
 
     // Bound each ordered stream before sorting the combined page. The inner
     // projection fits in the search index, including both optional filters.
+    // A grant subquery can otherwise make SQLite sort every matching row
+    // from the root index. Keep the bounded ordered scans for peer pages.
+    final source = access == null
+        ? 'files'
+        : 'files INDEXED BY files_by_search_name';
     final rows = await database.select('''
       WITH prefixes AS (
-        SELECT id, folded, 0 AS band FROM files
+        SELECT id, folded, 0 AS band FROM $source
         WHERE folded >= ?1 $prefixEnd $filters
           ${continuingSubstring ? 'AND 0' : key}
         ORDER BY folded, id LIMIT $n
       ), substrings AS (
-        SELECT id, folded, 1 AS band FROM files
+        SELECT id, folded, 1 AS band FROM $source
         WHERE instr(folded, ?1) > 1 $filters
           ${continuingSubstring ? key : ''}
         ORDER BY folded, id LIMIT ($n - (SELECT count(*) FROM prefixes))

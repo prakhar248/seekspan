@@ -2,7 +2,7 @@
 
 *Your files. All your devices. One search.*
 
-Seekspan searches filenames on **this device**. Choose folders, refresh them manually, and search their last complete indexes on Windows x64 or Android ARM64. The local index survives restart. Devices can pair and check a connection on a controlled private LAN. You can save separate folder permissions for each paired device, even offline. Cross-device search, opening files and transfers remain planned. Settings applies System, Light or Dark for the current session.
+Seekspan searches filenames on **this device** by default. You can also search explicitly shared folders on paired devices over a private LAN. Choose folders, refresh them manually, and search their last complete indexes on Windows x64 or Android ARM64. The local index survives restart. Devices can pair and check a connection on a controlled private LAN. You can save separate folder permissions for each paired device, even offline. Opening files and transfers remain planned. Settings applies System, Light or Dark for the current session.
 
 ## Search a local folder
 
@@ -16,7 +16,7 @@ On Android, reopening Seekspan checks for [interrupted folder changes](docs/ARCH
 
 ## Local device identity
 
-Choose **Devices → Show fingerprint** to create or load this installation's protected P-256 key. This works offline. An unreadable identity blocks networking without resetting storage. **Pairing permits only an authenticated connection check. It gives no access to files, folders, search terms or indexed metadata.**
+Choose **Devices → Show fingerprint** to create or load this installation's protected P-256 key. This works offline. An unreadable identity blocks networking without resetting storage. **Pairing shares no files or metadata.** Each owner separately decides which folders to share.
 
 ## Pair two devices
 
@@ -45,15 +45,25 @@ A [separate diagnostic fixture](docs/TESTING.md#peer-foundation) can advertise a
 ## Configure folder sharing
 
 1. Open **Devices → Trusted devices → Folder sharing** on the device that owns the files. Check the full fingerprint. The short device label comes from that key. Match the folder ID against **Index** if names repeat.
-2. Choose **Search metadata** and confirm to allow future searches of indexed filenames and metadata. **Retrieve files** requires search and a separate confirmation for actual contents. Watch for the save message. Cross-device search and transfers are still unavailable.
+2. Choose **Search metadata** and confirm to allow live searches of indexed filenames, sizes and modification times. Watch for the save message. Leave **Retrieve files** off. It records separate consent for a future feature.
 3. Every new pairing and folder starts private. Choices work in one direction. A shared parent includes its indexed descendants, even when a separately indexed subfolder is off. To keep a subtree private, leave its parent private and share narrower folders.
 4. Turn off retrieval alone, turn off search to withdraw both, or choose **Withdraw all permissions**. You can withdraw offline or when a folder is unavailable. If a change is unconfirmed, check the saved switches and retry. Removing the folder or revoking the peer clears the associated choices permanently.
 
 Availability is checked when the page loads. Use **Refresh permissions** to check again. A missing folder or lost local permission suspends eligibility while preserving your saved choice and local history. When access returns, that choice can apply again. Networking starts off. See [how access is checked](docs/adr/0010-peer-root-sharing.md).
 
+## Search across devices
+
+1. [Index a folder](#search-a-local-folder), [pair the devices](#pair-two-devices) and [enable Search metadata](#configure-folder-sharing) on the device holding the files. Repeat sharing on the opposite device for two-way search. A peer can enumerate the names in any shared index through repeated queries.
+2. Keep both apps visible with **Devices → Local networking** on. After a restart, turn it back on explicitly. If discovery is slow, select the peer address or use **Enter address**, then **Check** beside the correct fingerprint. Repeat Check if the address changes.
+3. Open **Search**. Select **This device → All available devices** for local and remote results, or pick one trusted device by its fingerprint prefix. Selection sends the current filename and extension to the selected peers. Further edits send after a 250 ms pause. Choose **This device** before typing private terms. Leaving Search also resets remote scope.
+4. Try a nonblank filename fragment. Extension applies across devices. Folder selection is local only. Read the device status alongside each result. **Search unavailable** can mean there is no effective grant. Check sharing, storage access and indexing at the owner. A saved device is not evidence of reachability.
+5. **Load more per device** adds a page from each unfinished source. Results can move as more pages arrive. At 100 per source narrow the search. **Search again** restarts after a changed index, expired page or partial response. Clearing the field stops waiting and clears results.
+
+Only published historical observations are searched. Names may have changed. No file is opened or copied. Remote hits stay in memory. A peer can retain terms or metadata already received. See [ADR 0011](docs/adr/0011-live-federated-search.md).
+
 ## How the MVP is meant to work
 
-Suppose a PDF is on your Windows laptop and you want to find it from your Android phone. You select the folder on the laptop, refresh its local index and grant the paired phone access to that folder. With both apps open on the same reachable local network, the phone sends a filename or extension query. Each device searches its own index. The phone shows which device holds each match. Choosing to retrieve the PDF starts a separate transfer to a destination you select.
+Suppose a PDF is on your Windows laptop and you want to find it from your Android phone. You select the folder on the laptop, refresh its local index and grant the paired phone access to that folder. With both apps open on the same reachable local network, the phone sends a filename query with an optional extension. Each device searches its own index. The phone shows which device holds each match. A future retrieval feature would require separate authorization and a destination you select.
 
 Each device keeps its own file locators and index. Discovery helps find an address. Pairing verifies who is at that address, and the owner's sharing choices determine which results a peer can see. The MVP is designed to run without a central service, cloud storage or user accounts.
 

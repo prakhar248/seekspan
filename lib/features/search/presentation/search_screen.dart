@@ -5,7 +5,7 @@ import '../../../core/widgets/local_metadata.dart';
 import '../../indexing/domain/folder_summary.dart';
 import '../../indexing/domain/indexed_root.dart';
 import '../../indexing/presentation/index_controller.dart';
-import '../domain/search_page.dart';
+import '../application/federated_search_coordinator.dart';
 import 'filename_search_controller.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -71,7 +71,9 @@ class SearchScreenState extends State<SearchScreen> {
             final scale = MediaQuery.textScalerOf(context).scale(1);
             final wide = box.maxWidth >= 740 * scale;
             final pinned =
-                box.maxHeight >= 520 * scale && box.maxWidth >= 540 * scale;
+                !search.remote &&
+                box.maxHeight >= 520 * scale &&
+                box.maxWidth >= 540 * scale;
             final single = _singleFolder;
             final header = _header(context, wide, single);
             final list = CustomScrollView(
@@ -80,13 +82,16 @@ class SearchScreenState extends State<SearchScreen> {
               slivers: [
                 if (!pinned) SliverToBoxAdapter(child: header),
                 SliverList.builder(
-                  itemCount: search.length,
+                  itemCount: search.visibleCount,
                   itemBuilder: (context, i) {
-                    final row = search[i];
-                    final root = widget.index.folders[row.rootId];
+                    final row = search.visible(i);
+                    final root = widget.index.folders[row.local?.rootId];
                     return _ResultRow(
                       row: row,
-                      folder: root?.name ?? 'Unknown folder',
+                      key: ValueKey((row.source, row.id)),
+                      folder: row.local == null
+                          ? row.label
+                          : '${search.remote ? 'This device · ' : ''}${root?.name ?? 'Unknown folder'}',
                       warning:
                           single?.warning == null ||
                               widget.index.session != null
@@ -118,6 +123,105 @@ class SearchScreenState extends State<SearchScreen> {
     );
   }
 
+  Widget _sources() {
+    final f = search.federation;
+    if (f == null) return const Text('This device');
+    final available = f.enabled && f.peers.isNotEmpty;
+    const local = FederatedSearchCoordinator.local,
+        all = FederatedSearchCoordinator.all;
+    final choices = {
+      local: 'This device',
+      all: 'All available devices',
+      ...f.peers,
+    };
+    return PopupMenuButton<String>(
+      tooltip: 'Search scope',
+      onSelected: search.selectSource,
+      itemBuilder: (_) => [
+        for (final choice in choices.entries)
+          CheckedPopupMenuItem(
+            value: choice.key,
+            checked: choice.key == f.target,
+            enabled: choice.key == local || available,
+            child: Text(choice.value),
+          ),
+        PopupMenuItem(
+          enabled: false,
+          child: Text(
+            !f.enabled
+                ? 'Turn on Local networking in Devices for remote search.'
+                : f.peers.isEmpty
+                ? 'Pair a device first.'
+                : 'Selecting remote devices sends the current name and extension, then each edit after a pause.',
+          ),
+        ),
+      ],
+      child: _Filter(
+        icon: Icons.devices_outlined,
+        label: choices[f.target] ?? 'This device',
+        active: f.remote,
+      ),
+    );
+  }
+
+  Widget _progress(FederatedSearchCoordinator f) => Semantics(
+    liveRegion: true,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'The name and extension are sent to the selected devices. Only loaded pages are ranked.',
+        ),
+        if (search.scope.text.trim().isNotEmpty)
+          Wrap(
+            spacing: 18,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (f.includesLocal)
+                Text(
+                  'This device · ${search.loading
+                      ? 'Searching…'
+                      : search.error != null
+                      ? 'Unavailable'
+                      : search.length == 0
+                      ? 'No matches'
+                      : 'Responded'}',
+                ),
+              for (final p in f.pages)
+                Text(
+                  '${p.label} · ${p.capped ? 'First 100 shown • narrow the query' : switch (p.status) {
+                          PeerStatus.searching => 'Searching…',
+                          PeerStatus.responded => 'Responded',
+                          PeerStatus.empty => 'No matches',
+                          PeerStatus.offline => 'Offline or unreachable',
+                          PeerStatus.timeout => 'Timed out',
+                          PeerStatus.authentication => 'Authentication failed',
+                          PeerStatus.unavailable => 'Search unavailable',
+                          PeerStatus.invalid => 'Check name or extension length',
+                        }}',
+                ),
+              if (!search.waiting)
+                TextButton.icon(
+                  onPressed: search.refresh,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Search again'),
+                ),
+            ],
+          ),
+        if (search.localCapped)
+          const Text(
+            'This device · First 100 shown. Narrow the query or switch to local search.',
+          ),
+        if (f.partial || search.error != null)
+          const Text(
+            'Partial results · Check sharing or verify the current address with Check in Devices.',
+          ),
+        if (search.waiting) const LinearProgressIndicator(),
+      ],
+    ),
+  );
+
   Widget _header(BuildContext context, bool wide, FolderSummary? single) {
     final theme = Theme.of(context);
     final folders = widget.index.folders;
@@ -137,20 +241,7 @@ class SearchScreenState extends State<SearchScreen> {
               header: true,
               child: Text('Search', style: theme.textTheme.headlineMedium),
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.devices_outlined,
-                  size: 18,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text('This device', style: theme.textTheme.labelLarge),
-                ),
-              ],
-            ),
+            _sources(),
           ],
         ),
         const SizedBox(height: 20),
@@ -186,29 +277,30 @@ class SearchScreenState extends State<SearchScreen> {
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            PopupMenuButton<String>(
-              tooltip: 'Filter by folder',
-              enabled: folders.isNotEmpty,
-              onSelected: (id) => search.filterRoot(id.isEmpty ? null : id),
-              itemBuilder: (context) => [
-                CheckedPopupMenuItem(
-                  value: '',
-                  checked: root == null,
-                  child: const Text('All folders'),
-                ),
-                for (final f in folders.values)
+            if (!search.remote)
+              PopupMenuButton<String>(
+                tooltip: 'Filter by folder',
+                enabled: folders.isNotEmpty,
+                onSelected: (id) => search.filterRoot(id.isEmpty ? null : id),
+                itemBuilder: (context) => [
                   CheckedPopupMenuItem(
-                    value: f.id,
-                    checked: root == f.id,
-                    child: Text(f.name),
+                    value: '',
+                    checked: root == null,
+                    child: const Text('All folders'),
                   ),
-              ],
-              child: _Filter(
-                icon: Icons.folder_outlined,
-                label: folders[root]?.name ?? 'All folders',
-                active: root != null,
+                  for (final f in folders.values)
+                    CheckedPopupMenuItem(
+                      value: f.id,
+                      checked: root == f.id,
+                      child: Text(f.name),
+                    ),
+                ],
+                child: _Filter(
+                  icon: Icons.folder_outlined,
+                  label: folders[root]?.name ?? 'All folders',
+                  active: root != null,
+                ),
               ),
-            ),
             InkWell(
               borderRadius: BorderRadius.circular(10),
               onTap: () async {
@@ -237,7 +329,8 @@ class SearchScreenState extends State<SearchScreen> {
               ),
           ],
         ),
-        if (folders.isNotEmpty) ...[
+        if (search.remote) _progress(search.federation!),
+        if (folders.isNotEmpty || search.remote) ...[
           const SizedBox(height: 12),
           Text(
             'Last successful index · Files may have changed or become unavailable.',
@@ -250,22 +343,22 @@ class SearchScreenState extends State<SearchScreen> {
               'Indexing in progress. Results update after publication.',
               style: theme.textTheme.bodySmall,
             )
-          else if (single?.warning case final warning?)
+          else if (!search.remote && single?.warning != null)
             Semantics(
               liveRegion: true,
-              child: Text(warning, style: theme.textTheme.labelMedium),
+              child: Text(single!.warning!, style: theme.textTheme.labelMedium),
             ),
           const SizedBox(height: 16),
         ],
-        if (search.length > 0) ...[
+        if (search.visibleCount > 0) ...[
           if (wide)
             DefaultTextStyle(
               style: theme.textTheme.labelMedium!.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
-              child: const _Columns(
+              child: _Columns(
                 name: Text('File name'),
-                folder: Text('Folder'),
+                folder: Text(search.remote ? 'Source' : 'Folder'),
                 size: Text('Size'),
                 modified: Text('Modified'),
               ),
@@ -277,6 +370,28 @@ class SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _footer(BuildContext context) {
+    if (search.remote) {
+      final f = search.federation!;
+      if (search.waiting) return const SizedBox.shrink();
+      return Column(
+        children: [
+          if (search.error case final error?) Text(error),
+          if (search.scope.text.trim().isEmpty)
+            const Text('Type part of a filename.')
+          else if (search.visibleCount == 0)
+            Text(
+              f.partial || search.error != null
+                  ? 'No results available from the responding devices.'
+                  : 'No matches on the selected devices.',
+            ),
+          if (search.hasMore || f.hasMore)
+            OutlinedButton(
+              onPressed: search.moreSources,
+              child: const Text('Load more per device'),
+            ),
+        ],
+      );
+    }
     if (search.loading) {
       return const Column(
         children: [
@@ -480,12 +595,13 @@ class _Columns extends StatelessWidget {
 
 class _ResultRow extends StatelessWidget {
   const _ResultRow({
+    super.key,
     required this.row,
     required this.folder,
     required this.warning,
     required this.wide,
   });
-  final LocalSearchResult row;
+  final ResultView row;
   final String folder;
   final String? warning;
   final bool wide;
@@ -495,15 +611,15 @@ class _ResultRow extends StatelessWidget {
     final theme = Theme.of(context);
     final message =
         warning ??
-        (row.rootStatus == IndexedRootStatus.inaccessible
+        (row.local?.rootStatus == IndexedRootStatus.inaccessible
             ? 'Access unavailable'
             : null);
     final name = Text(row.name, style: theme.textTheme.titleSmall);
     final type = row.extension.isEmpty
         ? 'No extension'
         : row.extension.toUpperCase();
-    final size = fileSize(row.sizeBytes);
-    final time = localTimestamp(context, row.modifiedAt);
+    final size = fileSize(row.size);
+    final time = localTimestamp(context, row.modified);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

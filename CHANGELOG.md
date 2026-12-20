@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Live federated search
+
+- Added explicit local, all-device and single-device scopes, source labels, independent outcomes and bounded paging. Search starts locally. See the [two-device instructions](README.md#search-across-devices).
+- Added a pinned, trusted-only filename operation. It enforces directional grants and live storage checks before querying and again before disclosure. Only opaque IDs, filenames, sizes and modification times leave the source as results. No schema or dependency changes. Retrieval is still planned.
+- Added protocol, SQLite, loopback TLS race, controller and responsive UI tests and a repeatable [benchmark](docs/TESTING.md#live-federated-search).
+
 ### Folder permissions
 
 - Added offline, directional sharing controls for each trusted device. Search and retrieval start off. Retrieval requires search and separate consent. The editor shows local availability and explains overlapping registrations.

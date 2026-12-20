@@ -15,6 +15,9 @@ import 'package:seekspan/features/search/data/local_search_repository.dart';
 import 'package:seekspan/features/sharing/application/sharing_service.dart';
 import 'package:seekspan/features/sharing/data/sharing_repository.dart';
 
+import 'package:seekspan/core/networking/protocol/search_message.dart';
+import 'package:seekspan/features/search/data/remote_search_handler.dart';
+
 import 'peer_lab.dart';
 
 class _LostReply extends SharingRepository {
@@ -160,6 +163,248 @@ void main() {
       owner.transport.inspectInboundPing = null;
     }
   }
+
+  group('production search over fresh loopback mTLS', () {
+    late RemoteSearchHandler handler;
+    Future<SearchReply> ask({
+      String query = 'note',
+      String? cursor,
+      String? ext,
+      int limit = 1,
+      PeerLab? from,
+      SearchCancellation? token,
+    }) {
+      final client = from ?? caller;
+      return client.transport.search(
+        owner.endpoint,
+        client.policy.trustedPin(owner.id)!,
+        SearchRequest(query, limit: limit, cursor: cursor, extension: ext),
+        token ?? SearchCancellation(),
+      );
+    }
+
+    setUp(() async {
+      await pair(caller);
+      handler = RemoteSearchHandler(sharing, search);
+      addTearDown(handler.clear);
+      owner.transport.onSearch = handler.handle;
+      await insert(child, 'note.txt');
+      await insert(child, 'a-note.txt');
+      await insert(parent, 'note2.txt', locator: 'content://fixture/secret');
+      await insert(parent, 'z-note.txt', locator: r'C:\private\file');
+    });
+
+    test(
+      'zero grants, filter and missing storage have no private fallback',
+      () async {
+        expect((await ask()).encode(), '["not_available"]');
+        await save(parent, Grant.search);
+        expect((await ask(ext: 'pdf')).hits, isEmpty);
+        final first = await ask(ext: '.TXT');
+        expect(first.hits.single.name, 'note2.txt');
+        expect(first.hits.single.size, isNull);
+        expect(first.hits.single.modifiedMs, isNull);
+        expect(first.encode(), isNot(contains('content:')));
+        expect(first.encode(), isNot(contains(parent.id)));
+        final last = await ask(ext: '.TXT', cursor: first.next);
+        expect(last.hits.single.name, 'z-note.txt');
+        expect(last.encode(), isNot(contains('private')));
+        expect(last.next, isNull);
+        probe = (_, _) async => false;
+        expect((await ask()).available, isFalse);
+        expect((await search.search('note')).results, hasLength(4));
+      },
+    );
+
+    test(
+      'continuations cannot cross caller, text, filter, page size or replay',
+      () async {
+        await save(parent, Grant.search);
+        final other = await create('other');
+        await pair(other);
+        final second = owner.policy.peers.firstWhere((p) => p.id == other.id);
+        await sharing.setGrant(
+          second,
+          parent.id,
+          Grant.search,
+          revision: await store.revision(second),
+        );
+        final next = (await ask()).next!;
+        expect((await ask(cursor: next, from: other)).available, isFalse);
+        expect((await ask(cursor: next, query: 'n')).available, isFalse);
+        expect((await ask(cursor: next, ext: 'txt')).available, isFalse);
+        expect((await ask(cursor: next, limit: 2)).available, isFalse);
+        expect((await ask(cursor: '0' * 32)).available, isFalse);
+        expect((await ask(cursor: next)).hits.single.name, 'z-note.txt');
+        expect((await ask(cursor: next)).available, isFalse);
+      },
+    );
+
+    test('publication and identical regrant invalidate keysets', () async {
+      await save(parent, Grant.search);
+      var next = (await ask()).next!;
+      await owner.db.execute(
+        'UPDATE indexed_roots SET last_indexed_at=last_indexed_at+1 WHERE id=?',
+        [parent.id],
+      );
+      expect((await ask(cursor: next)).available, isFalse);
+      next = (await ask()).next!;
+      await save(parent, Grant.none);
+      await save(parent, Grant.search);
+      expect((await ask(cursor: next)).available, isFalse);
+    });
+
+    test(
+      'byte truncation keeps a gapless keyset and evicts old sessions',
+      () async {
+        await save(parent, Grant.search);
+        for (var i = 0; i < 12; i++) {
+          await insert(parent, '💠' * 220 + '$i.txt');
+        }
+        Future<SearchReply> page([String? cursor]) =>
+            ask(query: '💠', cursor: cursor, limit: 20);
+        final old = (await page()).next!;
+        for (var i = 0; i < 4; i++) {
+          await page();
+        }
+        expect((await page(old)).available, isFalse);
+        final ids = <String>{};
+        SearchReply reply = await page();
+        expect(reply.next, isNotNull);
+        while (true) {
+          for (final hit in reply.hits) {
+            expect(ids.add(hit.id), isTrue);
+          }
+          if (reply.next == null) break;
+          reply = await page(reply.next);
+        }
+        expect(ids, hasLength(12));
+      },
+    );
+
+    test(
+      'literal unicode request cannot be redirected to a private exact name',
+      () async {
+        await save(parent, Grant.search);
+        await insert(parent, 'a%_🚀.txt');
+        await insert(child, '%_🚀.txt');
+        final result = await ask(query: '%_🚀');
+        expect(result.hits.single.name, 'a%_🚀.txt');
+        expect(result.next, isNull);
+      },
+    );
+
+    test('path-shaped provider metadata fails closed', () async {
+      await save(parent, Grant.search);
+      await insert(parent, 'content://secret/test.txt');
+      expect((await ask(query: 'secret')).available, isFalse);
+    });
+
+    for (final change in [
+      'withdraw',
+      'regrant',
+      'revision',
+      'remove',
+      'disable',
+      'revoke',
+      'access',
+    ]) {
+      test(
+        '$change after encoding and before admission releases no rows',
+        () async {
+          await save(parent, Grant.search);
+          var encoded = false;
+          final entered = Completer<void>(), release = Completer<void>();
+          owner.transport.onSearch = (connection, request, prepare) =>
+              handler.handle(connection, request, (reply) {
+                final submit = prepare(reply);
+                if (reply.hits.isNotEmpty) encoded = true;
+                return submit;
+              });
+          probe = (_, _) async {
+            if (!encoded) return true;
+            entered.complete();
+            await release.future;
+            return change != 'access';
+          };
+          final response = ask();
+          final checked = change == 'revoke'
+              ? expectLater(response, throwsA(isA<TransportFailure>()))
+              : expectLater(
+                  response.then((r) => r.encode()),
+                  completion('["not_available"]'),
+                );
+          await entered.future.timeout(const Duration(seconds: 2));
+          try {
+            switch (change) {
+              case 'withdraw':
+                await save(parent, Grant.none);
+              case 'regrant':
+                await save(parent, Grant.none);
+                await save(parent, Grant.search);
+              case 'revision':
+                await owner.db.execute(
+                  'UPDATE sharing_state SET revision=revision+1',
+                );
+              case 'remove':
+                await engine.remove(parent.id);
+              case 'disable':
+                enabled = false;
+              case 'revoke':
+                await owner.policy.revoke(caller.id);
+            }
+          } finally {
+            release.complete();
+          }
+          await checked;
+        },
+      );
+    }
+
+    test('client cancellation disconnects a live query', () async {
+      final call = SearchCancellation();
+      await save(parent, Grant.search);
+      final entered = Completer<void>(), release = Completer<void>();
+      probe = (_, _) async {
+        if (!entered.isCompleted) entered.complete();
+        await release.future;
+        return true;
+      };
+      final checked = expectLater(
+        ask(token: call),
+        throwsA(isA<TransportFailure>()),
+      );
+      await entered.future;
+      call.cancel();
+      await checked;
+      release.complete();
+      expect(caller.transport.outgoing, 0);
+    });
+
+    test('wrong device at an endpoint never sees a query', () async {
+      final other = await create('wrong');
+      final a = caller.offer, b = other.offer;
+      caller.policy.begin(a, b, other.endpoint);
+      other.policy.begin(b, a, caller.endpoint);
+      other.approve();
+      caller.approve();
+      await caller.confirm();
+      var heard = false;
+      other.transport.onSearch = (_, _, _) async {
+        heard = true;
+      };
+      await expectLater(
+        caller.transport.search(
+          other.endpoint,
+          caller.policy.trustedPin(owner.id)!,
+          SearchRequest('note'),
+          SearchCancellation(),
+        ),
+        throwsA(isA<TransportFailure>()),
+      );
+      expect(heard, isFalse);
+    });
+  });
 
   Future<AccessDecision> scope(AuthenticatedPeer c, {String? id}) =>
       sharing.authorize(c, Capability.searchMetadata, rootId: id);
