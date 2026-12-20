@@ -24,7 +24,7 @@ final class IndexedFileRepository {
       size_bytes = excluded.size_bytes,
       modified_at = excluded.modified_at,
       indexed_at = excluded.indexed_at,
-      mime_type = excluded.mime_type
+      mime_type = excluded.mime_type, object_evidence = NULL
   ''';
 
   Future<IndexedFile> insert(
@@ -44,7 +44,7 @@ final class IndexedFileRepository {
       '''
       UPDATE files
       SET name = ?, extension = ?, locator = ?, relative_path = ?, size_bytes = ?,
-          modified_at = ?, indexed_at = ?, mime_type = ?
+          modified_at = ?, indexed_at = ?, mime_type = ?, object_evidence = NULL
       WHERE id = ?
       RETURNING *
       ''',

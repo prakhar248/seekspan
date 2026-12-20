@@ -60,6 +60,7 @@ final class _SearchCall {
 
 final class PeerTransport {
   SearchHandler? onSearch;
+  RetrievalHandler? onRetrieve;
   PeerTransport(this.local, this._certificate, this._policy, this.onLost);
   final LanEndpoint local;
   final PeerCertificate _certificate;
@@ -164,7 +165,8 @@ final class PeerTransport {
       final der = socket.peerCertificate!.der;
       final pin = pins.singleWhere((p) => _equal(p.bundle.der, der));
       _check(c, pin, source);
-      await c.bound(_exchange(c, pin, source, null, null), deadline);
+      c.arm(deadline);
+      await c.bound(_exchange(c, pin, source, null, null), _transferLimit);
     } catch (_) {
       // No error oracle, raw errors or input logging.
     } finally {
@@ -197,8 +199,10 @@ final class PeerTransport {
     PairMessage? message,
     PairMessage Function()? claim,
     _SearchCall? search,
+    _Download? download,
   }) async {
-    if (_closed || search?.cancel.cancelled == true) {
+    final cancel = search?.cancel ?? download?.cancel;
+    if (_closed || cancel?.cancelled == true) {
       throw TransportFailure.closed;
     }
     if (!local.permits(remote.address)) throw TransportFailure.scope;
@@ -211,7 +215,7 @@ final class PeerTransport {
       throw TransportFailure.authentication;
     }
     final c = _Connection(null);
-    search?.cancel._abort = c.cancel;
+    cancel?._abort = c.cancel;
     _active.add(c);
     try {
       _check(c, pin, remote.address);
@@ -231,11 +235,21 @@ final class PeerTransport {
         _check(c, pin, remote.address);
       }
       final result = await c.bound(
-        _exchange(c, pin, remote.address, requestId(), message, search),
-        deadline,
+        _exchange(
+          c,
+          pin,
+          remote.address,
+          download?.id ?? requestId(),
+          message,
+          search,
+          download,
+        ),
+        download == null ? deadline : _transferLimit,
       );
       _check(c, pin, remote.address);
       return result;
+    } on FileFailure {
+      rethrow;
     } on TransportFailure {
       rethrow;
     } on ProtocolFailure {
@@ -245,7 +259,7 @@ final class PeerTransport {
     } catch (_) {
       throw TransportFailure.disconnected;
     } finally {
-      search?.cancel._abort = null;
+      cancel?._abort = null;
       c.finish();
       _active.remove(c);
     }
@@ -258,8 +272,10 @@ final class PeerTransport {
     String? id,
     PairMessage? sent, [
     _SearchCall? search,
+    _Download? download,
   ]) async {
     final socket = c.secure!;
+    final io = _PeerIO(c);
     final frame = id == null
         ? DiagnosticHttp.request(production: true)
         : DiagnosticHttp.response(
@@ -274,6 +290,19 @@ final class PeerTransport {
       }
     }
 
+    if (download != null) {
+      c.arm(_idleLimit);
+      write(DiagnosticHttp.fileRequest(download.id, download.request));
+      while (true) {
+        final bytes = await io.next(transferChunk);
+        _check(c, pin, address);
+        if (bytes == null) break;
+        c.arm(_idleLimit);
+        await download.receiver.add(bytes);
+      }
+      download.receiver.finish();
+      return null;
+    }
     if (id != null) {
       write(
         search == null
@@ -282,19 +311,36 @@ final class PeerTransport {
       );
     }
     var draining = false;
-    await for (final event in socket) {
-      if (event == RawSocketEvent.closed ||
-          event == RawSocketEvent.readClosed) {
+    while (true) {
+      final bytes = await io.next(
+        DiagnosticHttp.maxHeaders + SearchReply.maxBytes + 1,
+      );
+      if (bytes == null) {
         if (draining) return null;
         break;
       }
-      if (event != RawSocketEvent.read) continue;
       if (draining) throw ProtocolFailure.invalid;
-      final bytes = socket.read(
-        DiagnosticHttp.maxHeaders + SearchReply.maxBytes + 1,
-      );
       _check(c, pin, address);
-      if (bytes == null || !frame.add(bytes)) continue;
+      if (!frame.add(bytes)) continue;
+      if (frame.retrieval case final request?) {
+        final handler = onRetrieve;
+        if (!pin.trusted || handler == null || id != null) {
+          throw TransportFailure.authentication;
+        }
+        c.arm(_idleLimit);
+        void check() => _check(c, pin, address);
+        final sender = FileSender._(frame.correlation, io, check);
+        io.sending = true;
+        socket.readEventsEnabled = true;
+        await handler(AuthenticatedPeer._(pin, check), request, sender);
+        io.sending = false;
+        if (!sender._started) {
+          await sender.send(fileHeader(sender.id, null), () => true);
+        }
+        draining = true;
+        socket.shutdown(SocketDirection.send);
+        continue;
+      }
       final msg = frame.message;
       if (frame.search case final request?) {
         final handler = onSearch;

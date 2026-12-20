@@ -93,7 +93,7 @@ void main() {
 
   test('one worker, initial publication, failed refresh, interrupted recovery and removal', () async {
     var app = await open();
-    expect(worker.capabilities.schemaVersion, 5);
+    expect(worker.capabilities.schemaVersion, 6);
     expect(app.sharing, isNotNull);
     expect(app.index.folders, isEmpty);
     final phases = <IndexPhase>{};

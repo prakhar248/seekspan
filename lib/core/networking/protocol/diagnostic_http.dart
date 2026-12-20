@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../../security/identity/identity.dart';
 import 'qr_fields.dart';
 import 'search_message.dart';
+import 'retrieval.dart';
 
 enum ProtocolFailure implements Exception { invalid, limit, version }
 
@@ -39,7 +40,16 @@ class DiagnosticHttp {
   final bool production;
   bool pair;
   final SearchRequest? expectedSearch;
-  bool _search = false;
+  bool _search = false, _retrieve = false;
+  FileRequest? retrieval;
+  String get correlation => _id!;
+  static Uint8List fileRequest(String id, FileRequest request) => _encode(
+    'POST /v1/file/retrieve HTTP/1.1',
+    id,
+    request.encode(),
+    client: true,
+    production: true,
+  );
   SearchRequest? search;
   SearchReply? result;
   PairMessage? message;
@@ -60,7 +70,7 @@ class DiagnosticHttp {
     r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
   );
   static final _route = RegExp(
-    r'^POST /v([1-9][0-9]{0,2})/(ping|pair|search) HTTP/1\.1$',
+    r'^POST /v([1-9][0-9]{0,2})/(ping|pair|search|file/retrieve) HTTP/1\.1$',
   );
 
   final String? _expected;
@@ -178,6 +188,14 @@ class DiagnosticHttp {
       }
     }
     final body = String.fromCharCodes(_bytes, offset);
+    if (_retrieve) {
+      try {
+        retrieval = FileRequest.parse(body);
+        return true;
+      } catch (_) {
+        throw ProtocolFailure.invalid;
+      }
+    }
     if (pair) {
       message = PairMessage.parse(body, reply: _expected != null);
       return true;
@@ -201,7 +219,10 @@ class DiagnosticHttp {
       }
       pair = route[2] == 'pair';
       _search = route[2] == 'search';
-      if ((pair || _search) && !production) throw ProtocolFailure.invalid;
+      _retrieve = route[2] == 'file/retrieve';
+      if ((pair || _search || _retrieve) && !production) {
+        throw ProtocolFailure.invalid;
+      }
       _unsupported = route[1] != '1';
     } else if (first != 'HTTP/1.1 200 OK') {
       throw ProtocolFailure.invalid;
@@ -233,6 +254,7 @@ class DiagnosticHttp {
       throw ProtocolFailure.limit;
     }
     _length = int.parse(count);
+    if (_retrieve && _length != 71) throw ProtocolFailure.invalid;
   }
 }
 

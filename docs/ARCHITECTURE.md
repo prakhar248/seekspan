@@ -1,6 +1,6 @@
 # Seekspan architecture
 
-**Status** — The Flutter shell, transactional SQLite indexing engine, local and federated filename search, device pairing, local folder permissions, authenticated connectivity checks and Windows and Android scanners are implemented. The system diagrams describe the planned v0.1.0 application.
+**Status** — The Flutter shell, transactional SQLite indexing engine, local and federated filename search, device pairing, local folder permissions, authenticated connectivity checks and Windows and Android scanners are implemented. The application also supports verified single-file downloads.
 
 ## One index per device
 
@@ -41,7 +41,7 @@ flowchart LR
     Peer <-->|"Authenticated LAN traffic"| Other
 ```
 
-The UI owns selection, consent, progress and cancellation. Dart services coordinate scans, searches and transfers. A platform adapter provides root selection, enumeration, metadata, stream access and destination creation. Kotlin or Windows C++ integrations are candidates where existing Flutter APIs fall short. The local UI uses built-in Flutter listenables. The shell implements only identity, discovery, pairing and authenticated ping in the peer service. The illustrated connection to the index and all transfers remain proposals.
+The UI owns selection, consent, progress and cancellation. Dart services coordinate scans, searches and transfers. A platform adapter provides root selection, enumeration, metadata, stream access and destination creation. Kotlin or Windows C++ integrations are candidates where existing Flutter APIs fall short. The local UI uses built-in Flutter listenables. PeerTransport also serves live search and explicit retrieval.
 
 ## Local application lifecycle
 
@@ -85,7 +85,7 @@ Paths, content URIs and private locators stay on the owning device. Persist a SA
 | `indexed_roots` | `id` (primary key), `display_name`, `locator`, `platform`, `created_at`, nullable `last_indexed_at`, and `status`. Exact `(platform, locator)` values are unique. Platform is `windows` or `android`. Status is `pending`, `indexed`, or `inaccessible`. |
 | `files` | `id` (primary key), `root_id`, `name`, `extension`, `locator`, `indexed_at`, and nullable `relative_path`, `size_bytes`, `modified_at`, and `mime_type`. Size must be nonnegative when present. The enforced root foreign key cascades on metadata deletion. Exact `(root_id, locator)` values are unique. The `(root_id, id)` index supports per-root pagination and cascade lookups. |
 
-Both tables use SQLite strict typing. Timestamps are integer Unix epoch milliseconds and read back as UTC. A missing size or timestamp uses SQL NULL. An empty extension represents a file without an extension. The repository lowercases the supplied final extension and strips its leading dot. SQLite generates opaque IDs independently of locators. An upsert matches the exact root and locator and preserves the existing ID. A filesystem rename may change the locator and produce a new ID. Windows path equivalence and SAF document identity belong in the future platform adapters.
+Both tables use SQLite strict typing. Timestamps are integer Unix epoch milliseconds and read back as UTC. A missing size or timestamp uses SQL NULL. An empty extension represents a file without an extension. The repository lowercases the supplied final extension and strips its leading dot. SQLite generates opaque IDs independently of locators. An upsert matches the exact root and locator and preserves the existing ID. A filesystem rename may change the locator and produce a new ID. The platform adapters verify the selected object at retrieval time. See [ADR 0012](adr/0012-verified-retrieval.md).
 
 One long-lived isolate owns the database connection and prepared statements. Repositories bind metadata as SQL parameters and exchange results asynchronously with the worker. One request completes before the worker starts the next. The service caps in-flight requests at 64, identifies replies by request ID, fails outstanding work on unexpected termination, and drains accepted requests on close. Root and file lists use a last-ID cursor and return at most 200 rows. Each page reflects the database at the time of its query.
 
@@ -197,7 +197,7 @@ The separate lab entry point composes synthetic diagnostics. It runs in debug mo
 - `DiagnosticTransport` binds TCP only on the selected address, filters the one provisioned source address, limits admission before TLS and verifies both certificates. An explicit ping opens a fresh connection. Discovery failure leaves the manually provisioned endpoint usable. The protocol has no database, search or file dependency.
 - Stop discovery before closing the listener, cancel pending attempts and close accepted sockets. Stop on engine detach and expire the debug session after five minutes of foreground operation. The OS can terminate a process without running cleanup. Remote leases bound stale presence.
 
-See the [implemented wire profile](PROTOCOL.md#implemented-diagnostic-profile), [threat boundaries](THREAT_MODEL.md#diagnostic-boundary) and [physical evidence](TESTING.md#peer-foundation). Distributed queries and transfers below remain future work.
+See the [implemented wire profile](PROTOCOL.md#implemented-diagnostic-profile), [threat boundaries](THREAT_MODEL.md#diagnostic-boundary) and [physical evidence](TESTING.md#peer-foundation). The production flows below use separate credentials.
 
 ## Distributed search
 
@@ -239,7 +239,7 @@ The production shell owns one `DevicesController` through `AppServices`. It load
 
 [QR pairing](adr/0009-qr-pairing.md) is the recommended entry on Windows and Android. The controller owns one QR session alongside the manual exchange. QrPairing wraps the existing admission policy. QrExchange only handles public cards. QrInvitation validates bounded optical data and creates or verifies a proof over both cards and the invitation. A provisional admission is short-lived and claim-only. Successful consumption hands the original deadline and both public offers to PairingPolicy. No database or credential code depends on the onboarding method. The Android view owns CameraX and a single ZXing worker. PairingCode paints a local matrix. Neither adapter decides trust.
 
-In the manual flow the user selects a local private address, then chooses an untrusted discovery hint or types a remote address. `PublicExchange` sends only the public offer while explicitly open. `PairingPolicy` holds the verification and approval state, the current admission objects and the bounded receipt check. `PeerTransport` uses the shared TLS implementation and strict decoder. Production search consumes verified inbound evidence. No file-content or grant-edit route exists. See [production protocol](PROTOCOL.md#production-pairing-v1) and [ADR 0008](adr/0008-production-pairing.md).
+In the manual flow the user selects a local private address, then chooses an untrusted discovery hint or types a remote address. `PublicExchange` sends only the public offer while explicitly open. `PairingPolicy` holds the verification and approval state, the current admission objects and the bounded receipt check. `PeerTransport` uses the shared TLS implementation and strict decoder. Production search consumes verified inbound evidence. Retrieval checks a new authenticated connection before disclosing content. Only the local user can edit grants. See [production protocol](PROTOCOL.md#production-pairing-v1) and [ADR 0008](adr/0008-production-pairing.md).
 
 ```mermaid
 sequenceDiagram
@@ -284,17 +284,17 @@ sequenceDiagram
     participant R as Receiving device
     participant S as Source device
     participant D as Receiver storage
-    User->>R: Select remote file and local destination
+    User->>R: Select remote result and request download
     R->>S: Request file by opaque ID over authenticated session
     S->>S: Recheck peer grant, root and source handle
-    S-->>R: Transfer metadata with optional size
+    S-->>R: Correlated header with exact length
     loop Until end of stream
         S-->>R: Send next chunk and update source hash
         R->>D: Stage bytes while counting and hashing
         R-->>User: Report bytes received
     end
     S-->>R: Final SHA-256 digest over the streamed bytes
-    R->>R: Check framing, digest and size if supplied
+    R->>R: Check framing, digest and size
     alt Verified and destination write succeeds
         R->>D: Publish verified file
         R-->>User: Transfer complete
@@ -305,8 +305,8 @@ sequenceDiagram
     end
 ```
 
-Either device can pull from the other when the source grants retrieval. The source resolves the opaque ID locally and validates the opened object against the authorized root. A search result alone cannot grant retrieval. Hash the actual bytes sent and fail the transfer if a source change is detected. The receiver checks message completion, the final digest and any declared size. Progress shows bytes received while the total is unknown.
+### Schema v6 and storage adapters
 
-Stage incoming bytes and verify them before publishing. Create a new output unless the user explicitly chooses a supported atomic replacement. Where a SAF provider cannot safely replace an existing document, stage in app-private storage, then copy to a new document at the selected destination and check the final write. Handle insufficient staging space, cancellation and destination failures. Report any partial destination that the provider could not remove. Release handles on both ends. A retry starts a fresh transfer.
+[ADR 0012](adr/0012-verified-retrieval.md) describes migration and platform guarantees. The shared database worker atomically migrates staging and published rows with nullable NTFS evidence. The existing key, revision triggers and planner hint remain. RemoteSearchHandler issues bounded references after response admission. AppServices connects DevicesController and SharingService to one TransferCoordinator, the same worker and the scanner's exclusion set. The coordinator tracks both directions and up to 20 in-memory sessions. A transport-created identity and a fresh retrieval-specific decision are mandatory. Index and sharing changes fence active sends. No destination locator is remote.
 
-Storage behavior, trust establishment, transport bindings and resource limits need validation on both target platforms. The [test and benchmark plan](TESTING.md) defines the evidence to collect.
+Windows selects a folder before requesting bytes. A dedicated isolate holds the anchored handles and hashes each bounded read or write. Android uses pull-based MethodChannel calls to a bounded Kotlin worker, hashes there and waits until the private copy verifies before asking for a destination folder. The picker can stop networking. The local save no longer needs the connection. Windows commits by non-replacing rename. SAF creates a new document and verifies its saved bytes, with no atomicity guarantee. Closing the app drains transfers before releasing the database. See [wire bounds](PROTOCOL.md#file-retrieval).

@@ -8,6 +8,7 @@ import '../../../core/networking/endpoint.dart';
 import '../../../core/networking/protocol/diagnostic_http.dart';
 import '../../../core/networking/public_exchange.dart';
 import '../../../core/networking/protocol/search_message.dart';
+import '../../../core/networking/protocol/retrieval.dart';
 import '../../search/application/federated_search_coordinator.dart';
 import '../../search/data/remote_search_handler.dart';
 import '../../../core/networking/transport/diagnostic_transport.dart';
@@ -128,6 +129,7 @@ class DevicesController extends ChangeNotifier implements SearchNetwork {
       unawaited(disable());
     });
     transport.onSearch = searchHandler?.handle;
+    transport.onRetrieve = retrievalHandler;
     await transport.listen();
     if (generation != _generation) return;
     try {
@@ -288,6 +290,27 @@ class DevicesController extends ChangeNotifier implements SearchNetwork {
   });
 
   RemoteSearchHandler? searchHandler;
+  RetrievalHandler? retrievalHandler;
+
+  Future<void> fetchFile(
+    String peer,
+    String id,
+    FileRequest request,
+    SearchCancellation cancel,
+    FileReceiver receiver,
+  ) async {
+    final transport = _transport,
+        pin = policy.trustedPin(peer),
+        endpoint = _verified[peer];
+    if (!enabled || transport == null || pin == null || endpoint == null) {
+      throw FileFailure.interrupted;
+    }
+    await transport.retrieve(endpoint, pin, id, request, cancel, receiver);
+    if (!enabled || transport != _transport || pin != policy.trustedPin(peer)) {
+      throw FileFailure.interrupted;
+    }
+  }
+
   final _verified = <String, LanEndpoint>{};
 
   @override

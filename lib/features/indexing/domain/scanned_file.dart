@@ -10,6 +10,7 @@ final class ScannedFile {
     this.sizeBytes,
     this.modifiedAtEpochMs,
     this.mimeType,
+    this.objectEvidence,
   });
 
   final String name;
@@ -18,7 +19,7 @@ final class ScannedFile {
   final String? relativePath;
   final int? sizeBytes;
   final int? modifiedAtEpochMs;
-  final String? mimeType;
+  final String? mimeType, objectEvidence;
 }
 
 /// Use the final suffix, except for a leading or trailing dot.

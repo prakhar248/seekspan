@@ -141,7 +141,8 @@ final class LocalSearchRepository {
         ORDER BY band, folded, id LIMIT $n
       )
       SELECT f.id,f.root_id,f.name,f.extension,f.size_bytes,f.modified_at,
-        r.status,p.folded,p.band FROM page p JOIN files f ON f.id=p.id
+        r.status,p.folded,p.band,
+        (r.platform='android' OR f.object_evidence IS NOT NULL) AS observed FROM page p JOIN files f ON f.id=p.id
         JOIN indexed_roots r ON r.id=f.root_id
       ORDER BY p.band,p.folded,p.id
     ''', bindings);
@@ -152,6 +153,11 @@ final class LocalSearchRepository {
       hits.add(
         LocalSearchResult(
           fileId: row['id'] as String,
+          canRetrieve:
+              row['observed'] == 1 &&
+              row['size_bytes'] != null &&
+              ms != null &&
+              (access?.retrievalRoots.contains(row['root_id']) ?? false),
           rootId: row['root_id'] as String,
           name: row['name'] as String,
           extension: row['extension'] as String,

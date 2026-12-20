@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../../../core/filename.dart';
+import '../../../core/networking/protocol/retrieval.dart';
 import '../../../core/networking/protocol/search_message.dart';
 import '../../../core/networking/transport/diagnostic_transport.dart';
 import '../../sharing/application/sharing_service.dart';
@@ -40,9 +41,43 @@ final class _Continuation {
 }
 
 final class RemoteSearchHandler {
-  RemoteSearchHandler(this.sharing, this.repository);
+  RemoteSearchHandler(
+    this.sharing,
+    this.repository, {
+    this.allowRetrieval = true,
+  });
+  final bool allowRetrieval;
   final SharingService sharing;
   final LocalSearchRepository repository;
+  // Short-lived references prevent an old locator-stable ID from silently
+  // selecting a replacement after a refresh. They never grant access.
+  final _offers =
+      <
+        String,
+        ({
+          String peer,
+          String relationship,
+          String file,
+          String root,
+          int revision,
+          Duration until,
+        })
+      >{};
+  String _token() => List.generate(
+    16,
+    (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+  bool matches(Allowed access, FileRequest request) {
+    final entry = _offers[request.reference];
+    return entry != null &&
+        entry.peer == access.deviceId &&
+        entry.relationship == access.relationship &&
+        entry.file == request.file &&
+        access.rootIds.contains(entry.root) &&
+        entry.revision == access.revision &&
+        _clock.elapsed < entry.until;
+  }
+
   final _pages = <String, _Continuation>{};
   final _clock = Stopwatch()..start();
   final _random = Random.secure();
@@ -53,6 +88,7 @@ final class RemoteSearchHandler {
     _sweep?.cancel();
     _sweep = null;
     _pages.clear();
+    _offers.clear();
   }
 
   void _save(String key, _Continuation page) {
@@ -62,7 +98,10 @@ final class RemoteSearchHandler {
     _pages[key] = page;
     _sweep ??= Timer.periodic(const Duration(seconds: 10), (_) {
       _pages.removeWhere((_, p) => p.expires <= _clock.elapsed);
-      if (_pages.isEmpty) clear();
+      if (_pages.isEmpty) {
+        _sweep?.cancel();
+        _sweep = null;
+      }
     });
   }
 
@@ -105,6 +144,12 @@ final class RemoteSearchHandler {
           row.sizeBytes,
           row.modifiedAt?.millisecondsSinceEpoch,
           request,
+          reference:
+              allowRetrieval &&
+                  row.canRetrieve &&
+                  row.sizeBytes! <= maxFileBytes
+              ? _token()
+              : null,
         );
         if (hit.match != row.match || hit.extension != row.extension) {
           return deny();
@@ -144,6 +189,20 @@ final class RemoteSearchHandler {
         return deny();
       }
       submit();
+      for (var i = 0; i < hits.length; i++) {
+        final hit = hits[i];
+        if (hit.reference case final ref?) {
+          if (_offers.length >= 2048) _offers.remove(_offers.keys.first);
+          _offers[ref] = (
+            peer: access.deviceId,
+            relationship: access.relationship,
+            file: hit.id,
+            root: page.results[i].rootId,
+            revision: access.revision,
+            until: _clock.elapsed + const Duration(minutes: 10),
+          );
+        }
+      }
     } catch (_) {
       if (connection.live) deny();
     }

@@ -6,6 +6,7 @@ import 'package:ffi/ffi.dart';
 import '../../domain/scan_event.dart';
 
 part 'windows_scan_bindings.dart';
+part 'windows_transfer.dart';
 
 const _directory = 0x10;
 // DEVICE, REPARSE_POINT, OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS.
@@ -44,11 +45,16 @@ final class WindowsFileInfo {
     this.links,
     this.size,
     this.modifiedAtEpochMs,
+    this.creation,
+    this.writeTime,
   );
 
   final WindowsFileId id;
   final int attributes;
-  final int links;
+  final int links, creation, writeTime;
+
+  String evidence(WindowsFileId root) =>
+      '${root.volume}:${root.index}:${id.volume}:${id.index}:$creation:$writeTime';
   final int? size;
   final int? modifiedAtEpochMs;
 
@@ -222,6 +228,7 @@ final class WindowsScanFileSystem {
     String name, {
     required bool directory,
     bool guard = false,
+    bool read = false,
     bool ignoreCase = false,
   }) {
     // Check both relative-path safety and the fixed UTF-16 buffer bound at
@@ -242,14 +249,14 @@ final class WindowsScanFileSystem {
       ..attributes = ignoreCase ? 0x40 : 0; // OBJ_CASE_INSENSITIVE
     final status = _api.openFile(
       _result,
-      _readAttributes | 0x100000 | (directory ? _listDirectory : 0),
+      _readAttributes | 0x100000 | (directory || read ? _listDirectory : 0),
       _objectAttributes,
       _ioStatus,
-      _shareReadWrite | (directory || guard ? 0 : _shareDelete),
+      read ? 1 : _shareReadWrite | (directory || guard ? 0 : _shareDelete),
       // OPEN_REPARSE_POINT | OPEN_NO_RECALL | SYNCHRONOUS_IO_NONALERT.
       // DIRECTORY_FILE is incompatible with OPEN_NO_RECALL. The caller checks
       // type and identity on the same handle before it attempts enumeration.
-      0x00200000 | 0x00400000 | 0x20,
+      0x00200000 | 0x00400000 | 0x20 | (read ? 0x40 : 0),
     );
     if (status < 0) {
       throw WindowsScanFailure(_errorKind(_api.errorFromStatus(status)));
@@ -274,6 +281,8 @@ final class WindowsScanFileSystem {
       data.links,
       size < 0 ? null : size,
       ticks <= 0 ? null : ticks ~/ 10000 - 11644473600000,
+      _combine(data.creationHigh, data.creationLow),
+      ticks,
     );
   }
 

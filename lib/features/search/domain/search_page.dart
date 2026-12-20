@@ -14,9 +14,11 @@ final class LocalSearchResult {
     required this.modifiedAt,
     required this.rootStatus,
     required this.match,
+    this.canRetrieve = false,
   });
 
   final String fileId;
+  final bool canRetrieve;
   final String rootId;
   final String name;
   final String extension;

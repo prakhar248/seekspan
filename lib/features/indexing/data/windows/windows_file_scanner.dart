@@ -71,6 +71,7 @@ final class WindowsFileScanner implements FileScanner {
   }
 
   final List<String> _privatePaths;
+  List<String> get privatePaths => _privatePaths;
 
   @override
   ScanSession scan(String authorizedRootLocator) =>
@@ -91,6 +92,7 @@ final class _WindowsScanSession implements ScanSession {
 
   final String _root;
   final List<String> _privatePaths;
+  List<String> get privatePaths => _privatePaths;
   late final StreamController<ScanBatch> _batches;
   final _summary = Completer<ScanSummary>();
   ReceivePort? _messages;

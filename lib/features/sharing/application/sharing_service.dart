@@ -45,7 +45,9 @@ final class Allowed extends AccessDecision {
     this._epoch,
     this._generation,
     Set<String> ids,
-  ) : rootIds = Set.unmodifiable(ids);
+    Set<String> eligible,
+  ) : retrievalRoots = Set.unmodifiable(eligible),
+      rootIds = Set.unmodifiable(ids);
 
   final SharingService _owner;
   final AuthenticatedPeer _connection;
@@ -54,7 +56,7 @@ final class Allowed extends AccessDecision {
   final String? _filter;
   final int revision, _epoch;
   final Object _generation;
-  final Set<String> rootIds;
+  final Set<String> rootIds, retrievalRoots;
 
   String get deviceId => _peer.id;
   String get relationship => _peer.localAttempt;
@@ -99,6 +101,7 @@ final class SharingService {
   static const maxGrants = SharingRepository.maxGrants;
   final _active = <_Slot, Completer<void>>{};
   int _epoch = 0;
+  void Function()? onInvalidated;
   bool _closed = false;
 
   bool canConfigure(TrustedPeer peer) =>
@@ -163,6 +166,7 @@ final class SharingService {
     // Fence outstanding work before submission. Never replay a write after
     // a missing acknowledgement. Resolve the intended state by durable read.
     _epoch++;
+    onInvalidated?.call();
     try {
       await _store.write(peer, id, grant, revision);
     } catch (_) {
@@ -228,7 +232,7 @@ final class SharingService {
         if (snapshot.count > maxGrants) {
           return const Denied(SharingIssue.storage);
         }
-        final ids = <String>{};
+        final ids = <String>{}, eligible = <String>{};
         for (final item in snapshot.rows) {
           if (!_live(connection, peer, epoch, generation)) {
             return const Denied(SharingIssue.stale);
@@ -240,6 +244,9 @@ final class SharingService {
           }
           if (await _index.availableForSharing(item.root)) {
             ids.add(item.root.id);
+            if (item.grant == Grant.searchAndRetrieve) {
+              eligible.add(item.root.id);
+            }
           }
         }
         if (ids.isEmpty) return const Denied(SharingIssue.noGrant);
@@ -257,6 +264,7 @@ final class SharingService {
           epoch,
           generation,
           ids,
+          eligible,
         );
       });
     } on SharingIssue catch (reason) {
@@ -268,6 +276,7 @@ final class SharingService {
 
   Future<void> close() async {
     _closed = true;
+    onInvalidated?.call();
     await Future.wait(_active.values.map((op) => op.future));
   }
 }

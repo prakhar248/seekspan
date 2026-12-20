@@ -16,7 +16,7 @@ using Microsoft::WRL::ComPtr;
 using Value = flutter::EncodableValue;
 
 // The runner initializes COM in an STA. Leave authorization to the coordinator.
-void PickFolder(HWND owner, flutter::MethodResult<Value>& result) {
+void PickFolder(HWND owner, flutter::MethodResult<Value>& result, bool download) {
   ComPtr<IFileOpenDialog> dialog;
   FILEOPENDIALOGOPTIONS options;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
@@ -28,8 +28,8 @@ void PickFolder(HWND owner, flutter::MethodResult<Value>& result) {
     result.Error("pickerUnavailable");
     return;
   }
-  dialog->SetTitle(L"Choose a folder to index");
-  dialog->SetOkButtonLabel(L"Add folder");
+  dialog->SetTitle(download ? L"Save a verified copy in this folder" : L"Choose a folder to index");
+  dialog->SetOkButtonLabel(download ? L"Save here" : L"Add folder");
   const HRESULT response = dialog->Show(owner);
   if (response == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
     result.Success();
@@ -78,8 +78,8 @@ bool FlutterWindow::OnCreate() {
       &flutter::StandardMethodCodec::GetInstance());
   folders.SetMethodCallHandler(
       [this](const auto& call, auto result) {
-        if (call.method_name() == "pick") {
-          PickFolder(GetHandle(), *result);
+        if (call.method_name() == "pick" || call.method_name() == "download") {
+          PickFolder(GetHandle(), *result, call.method_name() == "download");
         } else {
           result->NotImplemented();
         }

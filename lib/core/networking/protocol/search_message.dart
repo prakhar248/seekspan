@@ -74,7 +74,7 @@ final class SearchRequest {
   });
 }
 
-/// Display-only, with no local locator, root, identity claim or capability.
+/// An optional retrieval reference is advisory. No local locator or root.
 /// Classification and extension are deterministic and never peer-supplied.
 final class SearchHit {
   SearchHit(
@@ -82,12 +82,14 @@ final class SearchHit {
     this.name,
     this.size,
     this.modifiedMs,
-    SearchRequest request,
-  ) : extension = finalExtension(name),
-      folded = foldName(name) {
+    SearchRequest request, {
+    this.reference,
+  }) : extension = finalExtension(name),
+       folded = foldName(name) {
     final term = foldName(request.text.trim());
     _require(
       _handle.hasMatch(id) &&
+          (reference == null || _handle.hasMatch(reference!)) &&
           _valid(name, 1536) &&
           !_unsafe.hasMatch(name) &&
           name != '.' &&
@@ -107,10 +109,17 @@ final class SearchHit {
         : FilenameMatch.substring;
   }
   final String id, name, extension, folded;
+  final String? reference;
   final int? size, modifiedMs;
   late final FilenameMatch match;
 
-  List<Object?> toJson() => [id, name, size, modifiedMs];
+  List<Object?> toJson() => [
+    id,
+    name,
+    size,
+    modifiedMs,
+    if (reference != null) reference,
+  ];
 
   int compare(SearchHit other) {
     final band = match.index.compareTo(other.match.index);
@@ -150,8 +159,18 @@ final class SearchReply {
         );
         final seen = <String>{}, hits = <SearchHit>[];
         for (final row in rows) {
-          _require(row is List && row.length == 4);
-          final hit = SearchHit(row[0], row[1], row[2], row[3], request);
+          _require(
+            row is List &&
+                (row.length == 4 || (row.length == 5 && row[4] is String)),
+          );
+          final hit = SearchHit(
+            row[0],
+            row[1],
+            row[2],
+            row[3],
+            request,
+            reference: row.length == 5 ? row[4] : null,
+          );
           _require(
             seen.add(hit.id) && (hits.isEmpty || hits.last.compare(hit) < 0),
           );

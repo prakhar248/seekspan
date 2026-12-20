@@ -102,6 +102,8 @@ class _AppShellState extends State<AppShell> {
       _Destination.search => SearchScreen(
         key: _searchKey,
         search: widget.services.search,
+        transfers: widget.services.transfers,
+        showTransfers: () => _select(_Destination.transfers.index),
         index: widget.services.index,
         openIndex: () => _select(_Destination.fileIndex.index),
       ),
@@ -111,7 +113,9 @@ class _AppShellState extends State<AppShell> {
         loadIdentity: widget.services.identity.initialize,
       ),
       _Destination.fileIndex => IndexScreen(controller: widget.services.index),
-      _Destination.transfers => const TransfersScreen(),
+      _Destination.transfers => TransfersScreen(
+        transfers: widget.services.transfers,
+      ),
       _Destination.settings => SettingsScreen(
         themeMode: widget.themeMode,
         onThemeModeChanged: widget.onThemeModeChanged,

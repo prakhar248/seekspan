@@ -10,6 +10,71 @@ The Windows x64 milestone smoke test loaded SQLite 3.54.1 in WAL mode, passed th
 
 The packaged Android manifest and both XML resources were checked for the database, WAL, shared-memory and rollback-journal exclusions in legacy backup, cloud backup and device transfer. This check did not exercise an actual backup or transfer.
 
+## Verified retrieval
+
+December 20, 2026 on `feat/secure-file-transfer`, base `175ebb8`. See [ADR 0012](adr/0012-verified-retrieval.md) and the [wire format](PROTOCOL.md#file-retrieval). Flutter 3.50.2 stable, Dart 3.14.2. The old 379/221/31 counts below describe the preceding search milestone.
+
+### How to reproduce
+
+Use two disposable release installations with separate data and credentials. Never point a test installation at the operator's regular index. Compare both public keys, pair normally and confirm the two choices separately on each source. Try the same request before enabling retrieval. Use a private hotspot, foreground apps, one synthetic root per device and a different empty destination. Select each item in Search, then follow the [save workflow](../README.md#download-a-verified-copy). Compare independent SHA-256 values on the source and final destination with Get-FileHash and Android sha256sum. For negative cases, record the first and terminal byte counts and list only the synthetic outputs. Inspect Windows .part cleanup and any provider residue. Reset networking after the Android picker.
+
+The two isolated copies used a separate Windows application support/cache name and a separate Android ID. A temporary harness selected the Windows synthetic index folder, timed phase transitions, issued regression queries and recorded status codes. ADB coordinated the Android UI, installation, inspection and hashing. Traffic used Wi-Fi. Pairing and permissions came from production screens. No injected certificates, trust records, SQL grants, forwarding, firewall changes or personal folders. Positive tests used production Search, Transfers and both native pickers. The measurements come from instrumented release builds with development signing on Android.
+
+### Physical results and timings
+
+Windows x64 NTFS and OnePlus Nord 4 CPH2661 Android 16 API 36 ARM64 on the operator-confirmed controlled hotspot. Windows classified Wi-Fi as Public. No link rate or peak memory measurement. One successful observation per size and direction, uncontrolled caches and host load. Fixture bytes were synthetic. Independent hashes matched for all six files, including the 100 MiB restart. A 21-byte file with a Unicode basename and an empty file also saved with matching names and hashes on the phone.
+
+| Receiver | MiB | Total s | Total MiB/s | Active s | Active MiB/s | Setup ms | Verify ms | Save ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Windows | 1 | 10.559 | 0.095 | 2.072 | 0.483 | 1064.3 | 1.3 | 7.6 |
+| Windows | 10 | 9.173 | 1.090 | 2.383 | 4.196 | 879.3 | 0.7 | 13.2 |
+| Windows | 100 | 24.605 | 4.064 | 18.511 | 5.402 | 672.8 | 0.6 | 13.3 |
+| Android | 1 | 22.244 | 0.045 | 0.930 | 1.075 | 557.8 | 31.3 | 185.7 |
+| Android | 10 | 52.679 | 0.190 | 3.974 | 2.516 | 749.3 | 22.7 | 196.3 |
+| Android | 100 | 28.412 | 3.520 | 21.367 | 4.680 | 238.3 | 59.1 | 440.2 |
+
+Total runs from the Download or Retry action to local success, including the operator or automation waiting in the picker. Active excludes the selection phase on the receiving platform, including Windows stage creation or Android picker handoff. Setup runs from connecting to the first receiver write. It includes the handshake, authorization, opening and initial delivery. Verify measures receiver finalization after EOF, including Android stage sync. Both incremental hashes run during I/O. Save measures the final flush and rename on Windows or provider creation, copy, sync and read-back on Android. Rates use binary file size divided by elapsed time. None measures raw Wi-Fi speed. Budget one file of temporary storage on Windows and up to two copies including public output on Android.
+
+The first Android reads of the 1 and 10 MiB samples aborted before any complete chunk reached Windows. Device traces localized the failure to a ctime change on first read. The table uses successful retries. The subsequent positional probe fix was exercised with the 100 MiB fixture. Cancelling that Windows download at 22,216,704 bytes left no .part or final copy. The sender observed interruption at 22,282,240 bytes. The difference illustrates buffering. A separate Windows picker cancellation created no output.
+
+Run `flutter test --no-pub --dart-define=SEEKSPAN_LARGE_FIXTURE=true test/peer/retrieval_test.dart -r expanded` for the optional 1 GiB case. Two Windows debug host runs using a length-extended zero-filled NTFS file and actual loopback TLS completed in 74.131 s (13.81 MiB/s) and 100.917 s (10.15 MiB/s, final code). Time from connecting to first write was 20.2 and 84.3 ms, final verification took 0.27 and 2.75 ms and publication took 55.8 and 67.4 ms respectively. This exercises 16,384 chunk reads, native I/O and hashing. It does not measure the phone or LAN. Buffer bounds follow from one awaited 64 KiB operation per direction, a fixed trailer and partial-write readiness. TLS and OS buffers are additional.
+
+### Search regression
+
+After the planner change, both isolated sources indexed 1,000 synthetic files. Each client measured 20 first-page requests per query with fresh authenticated connections, 150 ms between requests. Page cardinalities were 1, 20, 20 and 0. Each cell gives the lower median, nearest-rank p95 and maximum in milliseconds, rounded to one decimal. Every p95 stayed below 500 ms for this fixture.
+
+| Requester | Exact | Prefix | Substring | Miss |
+|---|---|---|---|---|
+| Windows | 201.2 / 280.1 / 314.3 | 227.0 / 261.1 / 281.9 | 226.3 / 253.8 / 464.0 | 232.3 / 315.5 / 342.9 |
+| Android | 113.6 / 153.5 / 160.6 | 137.0 / 195.2 / 197.2 | 138.1 / 196.7 / 202.5 | 138.2 / 189.2 / 191.5 |
+
+Each source denied retrieval with a fabricated reference for a real search-only hit. Confirming retrieval separately made downloads available. Both local and remote results remained usable.
+
+### Physical interruption checks
+
+The later disposable release builds used the existing pairing, grants and synthetic files. A local Windows driver reused the previously selected test destination. It invoked normal production search and transfer operations, networking shutdown, sharing withdrawal with restoration of the observed grant through SharingService, and final test-peer revocation. The Android fixture injected a release of its own real persisted read during an active pull. Neither driver was built into the production artifacts. The final API 29 capability gate was added separately and verified by build and a search-only regression test. The physical sessions predate that guard.
+
+| Action on synthetic data | Observed result |
+|---|---|
+| Pull Android empty file and Unicode name to Windows | Both saved and independently hashed correctly. The same cases passed with the phone receiving through its picker. |
+| Move Android source away after search | No bytes, unavailable. Restored the synthetic source separately. |
+| Existing Windows target | One attempt under concurrent builds ended with a framing failure at 983,040 bytes. The next attempt verified all 1 MiB, failed at publication, preserved the original hash and left no temporary file. The cause of that first interruption was not isolated. |
+| Disable Windows networking while sending | Interrupted after 2,293,760 sender bytes, 2,228,224 receiver bytes. Listener shut down and successfully rebound. |
+| Withdraw Windows grant and immediately restore | Both reported 2,228,224 bytes. Durable read-back showed withdrawal then restoration. Old result retry unavailable with zero bytes. |
+| Android source loses persisted read at 5 MiB | Actual grant absent, later live check interrupted at 8,978,432 bytes. An additional 3.5625 MiB passed during the detection window. An immediate retry returned unavailable with zero bytes. This is an elapsed-time policy with no fixed byte bound. |
+| Abruptly stop the Android receiver process | Windows interrupted at 6,029,312 bytes. Reopening preserved trust. This tested a broken connection, without disconnecting the hotspot. |
+| Revoke the peer on Windows while sending | Windows recorded 2,162,688 bytes, Android 2,097,152. Pin removed, retry interrupted at zero. |
+
+No interrupted transfer reported a completed save. The original destination digests still matched. All three disposable Android packages and the generated phone fixture tree were removed. The pre-existing apps were preserved. No OS settings revocation, physical power loss, competing local writer during SAF creation, provider crash during public save or physically full volume was tested. The observed ctime behavior and occasional interrupted transfers warrant more repeated-device testing.
+
+### Local validation and gaps
+
+- Dependency resolution, formatting, analyzer and the final host suite passed. **416 passed, two skips** on Windows. The non-Windows adapter check was inapplicable and one symlink test lacked the creation privilege. The dedicated **244 peer tests** also passed separately. An earlier run under build load failed a QR denial test. The final runs used two concurrent test workers.
+- The [retrieval tests](../test/peer/retrieval_test.dart) run production loopback TLS, temporary SQLite, native NTFS and real worker sessions. Cases include hard links, junction substitution, stale IDs, matching-metadata replacement, overlapping requests, a held open, writer exclusion, a 15-second stall and cancellation. A controlled second read holds the source after the first 64 KiB so the test can withdraw and re-grant, revoke, remove the root or disable networking. It asserts no subsequent application chunk and no publication. A late provider mutation error is injected. See [coordinator and widget tests](../test/transfer_test.dart) for injected space, write, picker, save, checksum and framing failures, retry, progress and responsive layouts.
+- **35 Android instrumentation tests passed** on the OnePlus in separate debug packages. [Transfer coverage](../android/app/src/androidTest/kotlin/com/seekspan/seekspan/storage/SafTransferTest.kt) uses controlled cursors and grants plus real private staging, a missing provider and system hashing. The release exercises above cover the real SAF provider.
+- Windows x64 and Android ARM64-only release builds passed. The normal Flutter APK can include extra JNI ABIs. Use the [Gradle split procedure](#local-recovery-validation-december-12-2026). Inspected package com.seekspan.seekspan 1.0.0+1, minimum 24, compile and target 36, arm64-v8a only, verified v2 Android Debug signer. Permissions are INTERNET, CHANGE_WIFI_MULTICAST_STATE, CAMERA and the package-specific receiver permission. No broad storage permissions. All six SQLite and ledger exclusions were present for legacy, cloud and device transfer. Distribution signing and a restore test remain outstanding.
+- Reviewed the pinned Ubuntu 24.04 workflow and Windows guards. Local host commands ran on Windows. Hosted CI and a Linux runtime were not run.
+
 ## Live federated search
 
 ### Reproduction and coverage

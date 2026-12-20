@@ -10,8 +10,8 @@ DatabaseRow _publishIndex(Database db, String run, int expectedFiles) {
     final now = DateTime.now().millisecondsSinceEpoch;
     // Row-value IS compares nullable metadata without sentinel values.
     const equal =
-        '(f.name,f.extension,f.relative_path,f.size_bytes,f.modified_at,f.mime_type) IS '
-        '(s.name,s.extension,s.relative_path,s.size_bytes,s.modified_at,s.mime_type)';
+        '(f.name,f.extension,f.relative_path,f.size_bytes,f.modified_at,f.mime_type,f.object_evidence) IS '
+        '(s.name,s.extension,s.relative_path,s.size_bytes,s.modified_at,s.mime_type,s.object_evidence)';
     final counts = db
         .select(
           '''
@@ -30,14 +30,14 @@ DatabaseRow _publishIndex(Database db, String run, int expectedFiles) {
     final unchanged = counts['unchanged'] as int;
     db.execute(
       '''
-        INSERT INTO files(root_id,locator,name,extension,relative_path,size_bytes,modified_at,mime_type,indexed_at)
-        SELECT ?,s.locator,s.name,s.extension,s.relative_path,s.size_bytes,s.modified_at,s.mime_type,?
+        INSERT INTO files(root_id,locator,name,extension,relative_path,size_bytes,modified_at,mime_type,object_evidence,indexed_at)
+        SELECT ?,s.locator,s.name,s.extension,s.relative_path,s.size_bytes,s.modified_at,s.mime_type,s.object_evidence,?
         FROM staged_files s LEFT JOIN files f ON f.root_id=? AND f.locator=s.locator
         WHERE s.run_id=? AND (f.id IS NULL OR NOT $equal)
         ON CONFLICT(root_id,locator) DO UPDATE SET
           name=excluded.name, extension=excluded.extension, relative_path=excluded.relative_path,
           size_bytes=excluded.size_bytes, modified_at=excluded.modified_at,
-          mime_type=excluded.mime_type, indexed_at=excluded.indexed_at
+          mime_type=excluded.mime_type, object_evidence=excluded.object_evidence, indexed_at=excluded.indexed_at
       ''',
       [root, now, root, run],
     );
