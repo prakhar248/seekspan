@@ -17,13 +17,15 @@ class TransfersScreen extends StatelessWidget {
       listenable: Listenable.merge([controller]),
       builder: (context, _) => FeaturePage(
         title: 'Transfers',
-        description: 'Track files you retrieve from paired devices.',
+        description: 'Keep both apps visible while sending or receiving. Retries start from zero.',
         children: [
           if (controller == null || controller.sessions.isEmpty)
-            const EmptyState(
+            EmptyState(
               icon: Icons.swap_horiz,
               title: 'No transfers yet',
-              description: 'Choose Download on a shared search result to save a copy here.',
+              description: controller == null
+                  ? 'File transfers require Windows x64 or Android 10 or later with supported local storage.'
+                  : 'Choose Download on an eligible result in Search. You choose the folder where the copy is saved.',
             )
           else
             for (final s in controller.sessions)
@@ -46,12 +48,18 @@ class TransfersScreen extends StatelessWidget {
                       Semantics(liveRegion: true, child: Text(_status(s))),
                       if (s.active) ...[
                         const SizedBox(height: 8),
-                        LinearProgressIndicator(
-                          value:
-                              s.phase == TransferPhase.transferring &&
-                                  s.total > 0
-                              ? s.bytes / s.total
-                              : null,
+                        Semantics(
+                          container: true,
+                          child: LinearProgressIndicator(
+                            semanticsLabel: s.incoming
+                                ? 'Download progress'
+                                : 'Send progress',
+                            value:
+                                s.phase == TransferPhase.transferring &&
+                                    s.total > 0
+                                ? s.bytes / s.total
+                                : null,
+                          ),
                         ),
                       ],
                       const SizedBox(height: 8),
@@ -98,28 +106,37 @@ class TransfersScreen extends StatelessWidget {
     );
   }
 
-  String _status(TransferSession s) => switch (s.phase) {
-    TransferPhase.selecting => 'Choose a destination',
-    TransferPhase.connecting => 'Connecting and checking access…',
-    TransferPhase.authorizing => 'Checking access…',
-    TransferPhase.transferring => s.incoming ? 'Downloading' : 'Sending',
-    TransferPhase.verifying => 'Verifying file integrity…',
-    TransferPhase.saving => 'Saving verified copy…',
-    TransferPhase.completed => 'Completed · Verified and saved',
-    TransferPhase.sent => 'Sent · Remote save unconfirmed',
-    TransferPhase.cancelled => 'Cancelled',
-    TransferPhase.interrupted =>
-      'Interrupted · Check networking and access, then search again.',
-    TransferPhase.failed => switch (s.error) {
-      FileFailure.unavailable =>
-        'Unavailable · Check sharing and refresh the search.',
-      FileFailure.busy => 'Busy · Try again when the other operation finishes.',
-      FileFailure.integrity ||
-      FileFailure.framing => 'Verification failed · No copy published.',
-      _ =>
-        s.incoming
-            ? 'Save failed · Check free space and choose a fresh destination. Check for partial output.'
-            : 'Source unavailable · Check access and refresh the index.',
-    },
-  };
+  String _status(TransferSession s) =>
+      s.active && s.failure == TransferFailure.cancelled
+      ? 'Cancelling… Close any open folder picker to finish.'
+      : switch (s.phase) {
+          TransferPhase.selecting => 'Choose a destination',
+          TransferPhase.connecting => 'Connecting and checking access…',
+          TransferPhase.authorizing => 'Checking access…',
+          TransferPhase.transferring => s.incoming ? 'Downloading' : 'Sending',
+          TransferPhase.verifying => 'Verifying file integrity…',
+          TransferPhase.saving => 'Saving verified copy…',
+          TransferPhase.completed => 'Completed · Verified and saved',
+          TransferPhase.sent => 'Sent · Remote save unconfirmed',
+          TransferPhase.cancelled => 'Cancelled',
+          TransferPhase.interrupted when s.failure == TransferFailure.timeout =>
+            'Timed out · Check both devices and search again.',
+          TransferPhase.interrupted
+              when s.failure == TransferFailure.shutdown =>
+            'Networking stopped · Reconnect both devices and search again.',
+          TransferPhase.interrupted =>
+            'Interrupted · Check networking and access, then search again.',
+          TransferPhase.failed => switch (s.error) {
+            FileFailure.unavailable =>
+              'Unavailable · Check sharing and refresh the search.',
+            FileFailure.busy =>
+              'Busy · Try again when the other operation finishes.',
+            FileFailure.integrity ||
+            FileFailure.framing => 'Verification failed · No copy published.',
+            _ =>
+              s.incoming
+                  ? 'Save failed · Check free space and choose a fresh destination. Check for partial output.'
+                  : 'Source unavailable · Check access and refresh the index.',
+          },
+        };
 }

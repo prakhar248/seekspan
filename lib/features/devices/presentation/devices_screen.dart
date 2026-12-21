@@ -200,7 +200,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final enabled = controller?.enabled ?? false;
     return FeaturePage(
       title: 'Devices',
-      description: 'Pairing shares nothing. Allow searches separately in Folder sharing.',
+      description: 'Pairing verifies devices. In Folder sharing, allow searches and downloads separately.',
       children: [
         Text(
           'This device · ${defaultTargetPlatform.name}',
@@ -238,7 +238,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   ? 'Updating network…'
                   : enabled
                   ? 'Listening on ${_address(devices.local!)} · Turns off when hidden or closed'
-                  : 'Off · Enable for this session',
+                  : 'Off · Enable only on a private network. Nearby devices can see this service.',
             ),
             value: enabled,
             onChanged: controller.changing || (!enabled && !policy.available)

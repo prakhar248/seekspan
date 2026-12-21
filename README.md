@@ -1,10 +1,36 @@
 # Seekspan
 
-*Your files. All your devices. One search.*
+**Find a file on your PC from your phone, or the other way around.** Search by filename across folders you choose, see which device holds each match, then save a verified copy over your private network. Each device maintains its own index. Local search works offline.
 
-Seekspan searches filenames on **this device** by default. You can also search explicitly shared folders on paired devices over a private LAN. Choose folders, refresh them manually, and search their last complete indexes on Windows x64 or Android ARM64. The local index survives restart. Devices can pair and check a connection on a controlled private LAN. You can save separate folder permissions for each paired device, even offline. Use Download on an eligible remote result to save one verified copy. Settings applies System, Light or Dark for the current session.
+**Internal evaluation only.** Public distribution is on hold. Use synthetic files on a private LAN you control. [Release gates](docs/RELEASE_READINESS.md) · [Privacy](docs/PRIVACY.txt) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-See the [release gates](docs/RELEASE_READINESS.md) and [security audit](docs/SECURITY_AUDIT.md) for the tested scope. Use synthetic files on a controlled private network during evaluation. See [third-party notices](THIRD_PARTY_NOTICES.md) for the current internal builds.
+## Try Seekspan
+
+| Platform | Evaluation setup |
+| --- | --- |
+| Windows 11 x64 | In a clean test account, verify the [internal ZIP](docs/INTERNAL_RELEASE.md) checksum, extract the entire folder and open `seekspan.exe`. Keep its DLLs and data together. Use local NTFS storage. [Instructions](docs/WINDOWS.txt) |
+| Android ARM64 | Use a dedicated test device with no previous installation. Verify the APK digest and signer before installing the development build. Minimum Android 7 (API 24). Transfers require Android 10 (API 29) or newer and supported local storage. Tested on Android 16. |
+
+1. In **Index**, add a folder. Search for a filename locally. Refresh the folder after making changes.
+2. In **Devices**, pair the PC and phone. Compare both full fingerprints. On the source, use **Folder sharing** to allow metadata search. Enable retrieval separately for downloads.
+3. Select **All available devices** in Search. Choose **Download** on an eligible match and check **Transfers** on the receiving device.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A["Windows · Flutter"] --- B["Local SQLite index"]
+  B --- C["Selected NTFS folders"]
+  A <-->|"Direct mutual TLS 1.3"| D["Android · Flutter"]
+  D --- E["Local SQLite index"]
+  E --- F["Selected Android folders"]
+```
+
+Discovery supplies a possible address. Pairing binds trust to a device certificate. Each owner checks grants, runs a scoped query and returns eligible metadata. A download requires fresh authorization and an explicit destination. The receiver verifies length and SHA-256. There is no central index or cloud account.
+
+The local database contains sensitive metadata without database-level encryption. Recipients can keep earlier results and copies. Both peers must be available for live results. Automatic synchronization, content search and internet connectivity are outside this release. [Roadmap](docs/ROADMAP.md)
+
+**Local validation** · 433 Flutter tests passed with two Windows skips and 36 Android instrumentation tests passed. Both release configurations built. The [previous load investigation](docs/SECURITY_AUDIT.md) left a transfer interruption unexplained. [Evidence and scope](docs/TESTING.md)
 
 Keep both apps visible during the network transfer. Hiding either app stops LAN access. A source refresh or change to sharing can interrupt a send even if it concerns another folder. If a transfer stops, check current access, enable networking on both devices and search again. A retry starts at zero. Check the selected folder before retrying an unconfirmed save, especially on Android.
 
@@ -76,18 +102,14 @@ A verified digest confirms that the bytes match what the paired source sent. Onl
 
 If a save or cleanup is unconfirmed, inspect the destination before retrying. Check for partial files and existing copies. On Android, another app or system change can remove folder access during a send. Seekspan samples the live grant at least every 256 KiB or 250 ms of active admission. Bytes already in transit can still arrive. Use the local sharing or device controls to stop future application writes immediately.
 
-## How the MVP is meant to work
-
-Suppose a PDF is on your Windows laptop and you want to find it from your Android phone. You select the folder on the laptop, refresh its local index and grant the paired phone access to that folder. With both apps open on the same reachable local network, the phone sends a filename query with an optional extension. Each device searches its own index. The phone shows which device holds each match. A download requires separate authorization and a destination you select.
-
-Each device keeps its own file locators and index. Discovery helps find an address. Pairing verifies who is at that address, and the owner's sharing choices determine which results a peer can see. The MVP is designed to run without a central service, cloud storage or user accounts.
-
 ## Run locally
+
+Use isolated test devices and accounts. Running a development build can open existing app data. See [build and packaging](docs/INTERNAL_RELEASE.md) for prerequisites.
 
 The development baseline is Flutter 3.50.2 stable with Dart 3.14.2 on Windows x64. The Android test target is an Android 16 ARM64 device. With the Flutter SDK, Windows toolchain and project dependencies available, use these commands from the repository root to list devices and launch the Windows application.
 
 ```sh
-flutter pub get
+flutter pub get --enforce-lockfile
 flutter devices
 flutter run -d windows
 ```

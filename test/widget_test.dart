@@ -1,6 +1,10 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:seekspan/app/app.dart';
+import 'package:seekspan/features/settings/presentation/settings_screen.dart';
 
 import 'support/ui_fixture.dart';
 
@@ -13,6 +17,46 @@ const _emptyStates = {
 };
 
 void main() {
+  test('About version matches the locked product metadata', () {
+    expect(
+      File('pubspec.yaml').readAsLinesSync(),
+      contains('version: $seekspanVersion'),
+    );
+  });
+
+  testWidgets('About works offline and document routes keep keyboard focus', (
+    tester,
+  ) async {
+    await _launch(tester, const Size(360, 620));
+    await _openDestination(tester, 'Settings');
+    expect(find.text('Seekspan $seekspanVersion'), findsOneWidget);
+    expect(find.text('https://github.com/prakhar248/seekspan'), findsOneWidget);
+    for (final entry in {
+      'Privacy and sharing': 'docs/PRIVACY.txt',
+      'Third-party notices': 'THIRD_PARTY_NOTICES.md',
+      'License texts': 'THIRD_PARTY_LICENSES.txt',
+    }.entries) {
+      final button = find.text(entry.key);
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.runAsync(() => rootBundle.loadString(entry.value));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.f3);
+      await tester.pumpAndSettle();
+      expect(find.byType(AppBar), findsOneWidget);
+      final content = tester
+          .widget<SelectableText>(find.byType(SelectableText))
+          .data!;
+      expect(content, File(entry.value).readAsStringSync());
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.f3);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'File name'), findsOneWidget);
+  });
+
   testWidgets('Launches into editable local search', (tester) async {
     await _launch(tester, const Size(390, 844));
 

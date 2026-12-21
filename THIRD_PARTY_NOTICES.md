@@ -4,6 +4,10 @@ Windows x64 and Android ARM64 • 1.0.0+1 internal builds • 21 December 2026
 
 Keep this inventory, the [supplemental license texts](THIRD_PARTY_LICENSES.txt) and the **complete Flutter notices** together. Flutter includes the latter as gzip-compressed `NOTICES.Z` under `data/flutter_assets/` on Windows and `assets/flutter_assets/` in the APK. Extract a readable copy for recipients when packaging. Do not remove copyrights, terms, disclaimers or bundled third-party notices. This inventory does not license Seekspan itself.
 
+## Internal package review
+
+Open Settings → About Seekspan for this inventory, supplemental texts and the Flutter license browser offline. The internal Windows ZIP includes a readable copy of the SDK notices. The ARM64 APK embeds the same three notice resources. Preserve them together and verify the packaged bytes after each build. Final review of embedded dependencies, fonts and delivery is still required.
+
 ## Distribution instructions
 
 - **BSD-3-Clause** — retain copyright, terms and disclaimer in binary distribution materials. Observe the non-endorsement condition.

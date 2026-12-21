@@ -301,7 +301,10 @@ void main() {
         expect(transfers.sessions, hasLength(1));
         expect(transfers.sessions.single.bytes, bytes.length);
         expect(find.text('Downloading'), findsOneWidget);
+        expect(find.bySemanticsLabel('Download progress'), findsOneWidget);
         await t.tap(find.text('Cancel'));
+        await t.pump();
+        expect(find.textContaining('Cancelling'), findsOneWidget);
         paused!.complete();
         await first;
         await t.pump();
