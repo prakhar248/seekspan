@@ -65,21 +65,26 @@ final class Allowed extends AccessDecision {
 
   Future<bool> revalidate() async {
     if (!current) return false;
-    // A transfer has already acquired the single outgoing slot. Give a
-    // short competing search or editor probe time to finish without
-    // queueing new requests or ever borrowing its authorization result.
+    // Search can start its next check before the waiting transfer resumes.
+    // Re-sample both slots after every wake, sharing one total wait budget.
+    // There is no yield between observing them free and claiming checking.
     if (capability == Capability.retrieveFile) {
-      final pending = [
-        for (final slot in [_Slot.checking, _Slot.listing])
-          if (_owner._active[slot] case final op?) op.future,
-      ];
-      if (pending.isNotEmpty) {
+      const budget = Duration(milliseconds: 250);
+      final wait = Stopwatch()..start();
+      while (true) {
+        final pending = [
+          for (final slot in [_Slot.checking, _Slot.listing])
+            if (_owner._active[slot] case final op?) op.future,
+        ];
+        if (pending.isEmpty) break;
+        final remaining = budget - wait.elapsed;
+        if (remaining <= Duration.zero) return false;
         try {
-          await Future.wait(pending).timeout(const Duration(milliseconds: 250));
+          await Future.wait(pending).timeout(remaining);
         } on TimeoutException {
           return false;
         }
-        if (!current) return false;
+        if (!current || wait.elapsed >= budget) return false;
       }
     }
     final next = await _owner.authorize(

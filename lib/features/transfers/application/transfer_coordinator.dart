@@ -19,6 +19,34 @@ typedef FetchFile = Future<void> Function(
   FileReceiver receiver,
 );
 
+/// Local evidence only. A rejected probe does not prove revocation, and a
+/// truncated response does not identify the remote reason for stopping.
+enum TransferFailure {
+  disconnected,
+  timeout,
+  shutdown,
+  policyInvalidated,
+  authorizationCheck,
+  sourceRead,
+  destinationWrite,
+  publication,
+  protocol,
+  integrity,
+  unavailable,
+  busy,
+  cancelled,
+  interrupted,
+}
+
+enum TransferStep {
+  source,
+  destination,
+  authorization,
+  permission,
+  send,
+  publish,
+}
+
 enum TransferPhase {
   selecting,
   connecting,
@@ -53,6 +81,36 @@ final class TransferSession {
   Duration _lastUpdate = Duration.zero;
   int _bytes = 0;
   int get bytes => _bytes;
+  TransferFailure? _failure;
+  TransferFailure? get failure => _failure;
+
+  // Bounded monotonic measurements. Operation latency also includes time
+  // waiting for the isolate to run. Never retain native exceptions or inputs.
+  final _peaks = <TransferStep, Duration>{};
+  Map<TransferStep, Duration> get peaks => Map.unmodifiable(_peaks);
+  Duration _lastProgress = Duration.zero, _maxGap = Duration.zero;
+  Duration get maxProgressGap => _maxGap;
+
+  Future<T> _measure<T>(TransferStep step, Future<T> Function() work) async {
+    final start = elapsed;
+    try {
+      return await work();
+    } catch (_) {
+      _failure ??= switch (step) {
+        TransferStep.source => TransferFailure.sourceRead,
+        TransferStep.destination => TransferFailure.destinationWrite,
+        TransferStep.publish => TransferFailure.publication,
+        TransferStep.permission ||
+        TransferStep.authorization => TransferFailure.authorizationCheck,
+        _ => null,
+      };
+      rethrow;
+    } finally {
+      final took = elapsed - start;
+      if (took > (_peaks[step] ?? Duration.zero)) _peaks[step] = took;
+    }
+  }
+
   FileFailure? _error;
   FileFailure? get error => _error;
   bool _cleanupUnconfirmed = false;
@@ -92,6 +150,11 @@ final class TransferCoordinator extends ChangeNotifier {
   }
 
   void _advance(TransferSession s, int count) {
+    final now = s.elapsed;
+    if (s.bytes > 0 && now - s._lastProgress > s._maxGap) {
+      s._maxGap = now - s._lastProgress;
+    }
+    s._lastProgress = now;
     s._bytes += count;
     if (s.bytes == s.total ||
         s.elapsed - s._lastUpdate >= const Duration(milliseconds: 100)) {
@@ -102,17 +165,52 @@ final class TransferCoordinator extends ChangeNotifier {
 
   void cancel(TransferSession s) {
     if (!_sessions.contains(s) || !s.cancellable) return;
+    s._failure ??= TransferFailure.cancelled;
     s._cancelled = true;
     s._abort();
     if (!_closed) notifyListeners();
   }
 
-  void invalidateSource() => _outgoing?._abort();
+  void invalidateSource() {
+    final s = _outgoing;
+    if (s == null || !s.active) return;
+    s._failure ??= TransferFailure.policyInvalidated;
+    s._abort();
+  }
+
   void _guard(TransferSession s) {
     if (s._cancelled || _closed) throw FileFailure.interrupted;
   }
 
-  void _failed(TransferSession s, Object error) {
+  void _failed(TransferSession s, Object error, [TransportFailure? stopped]) {
+    // A timeout or reset can interrupt a native read, or leave access.current
+    // false. Preserve the original transport signal in those cases.
+    if (s._failure != TransferFailure.cancelled &&
+        s._failure != TransferFailure.shutdown &&
+        s._failure != TransferFailure.policyInvalidated) {
+      s._failure = switch (stopped ?? error) {
+        TransportFailure.timeout ||
+        TimeoutException() => TransferFailure.timeout,
+        TransportFailure.disconnected => TransferFailure.disconnected,
+        TransportFailure.closed => TransferFailure.shutdown,
+        TransportFailure.authentication => TransferFailure.authorizationCheck,
+        TransportFailure.protocol ||
+        FileFailure.framing => TransferFailure.protocol,
+        TransportFailure.busy || FileFailure.busy => TransferFailure.busy,
+        FileFailure.integrity => TransferFailure.integrity,
+        _ =>
+          s._failure ??
+              switch (error) {
+                FileFailure.unavailable ||
+                TransportFailure.scope => TransferFailure.unavailable,
+                FileFailure.storage =>
+                  s.incoming
+                      ? TransferFailure.destinationWrite
+                      : TransferFailure.sourceRead,
+                _ => TransferFailure.interrupted,
+              },
+      };
+    }
     if (s._cancelled) {
       _set(s, TransferPhase.cancelled);
       return;
@@ -155,7 +253,10 @@ final class TransferCoordinator extends ChangeNotifier {
         throw FileFailure.unavailable;
       }
       final destination = sink = _storage();
-      if (!await destination.stage(s.name, s.total)) {
+      if (!await s._measure(
+        TransferStep.destination,
+        () => destination.stage(s.name, s.total),
+      )) {
         _set(s, TransferPhase.cancelled);
         return;
       }
@@ -168,7 +269,10 @@ final class TransferCoordinator extends ChangeNotifier {
         }
         _guard(s);
         try {
-          await destination.write(bytes);
+          await s._measure(
+            TransferStep.destination,
+            () => destination.write(bytes),
+          );
         } catch (_) {
           throw FileFailure.storage;
         }
@@ -185,7 +289,10 @@ final class TransferCoordinator extends ChangeNotifier {
       _set(s, TransferPhase.verifying);
       final digest = receiver.finish();
       if (s.bytes != s.total ||
-          !listEquals(digest, await destination.digest())) {
+          !listEquals(
+            digest,
+            await s._measure(TransferStep.destination, destination.digest),
+          )) {
         throw FileFailure.integrity;
       }
       _guard(s);
@@ -199,7 +306,7 @@ final class TransferCoordinator extends ChangeNotifier {
       }
       _guard(s);
       _set(s, TransferPhase.saving);
-      await destination.publish();
+      await s._measure(TransferStep.publish, destination.publish);
       _set(s, TransferPhase.completed);
     } catch (e) {
       _failed(s, e);
@@ -280,11 +387,11 @@ final class TransferCoordinator extends ChangeNotifier {
       _add(s, TransferPhase.authorizing);
       final file = source = _storage();
       bool live() => !_closed && !s._cancelled && access.current;
-      if (!live()) throw FileFailure.interrupted;
+      if (!live()) throw TransportFailure.authentication;
       if (file is AndroidStorage) {
         unawaited(sender.stopped.then((_) => file.interrupt()));
       }
-      await file.open(row);
+      await s._measure(TransferStep.source, () => file.open(row));
       final clock = Stopwatch()..start();
       var checked = Duration.zero;
       final android = file is AndroidStorage ? file : null;
@@ -295,18 +402,20 @@ final class TransferCoordinator extends ChangeNotifier {
 
       Future<void> checkRead() async {
         if (android == null) return;
-        if (!live()) throw FileFailure.interrupted;
+        if (!live()) throw TransportFailure.authentication;
         // Count from submission so a delayed channel reply cannot make an
         // old grant observation appear fresh.
         readChecked = clock.elapsed;
-        await android.checkRead();
+        await s._measure(TransferStep.permission, android.checkRead);
         remaining = readBudget;
       }
 
       Future<void> validate() async {
         checked = clock.elapsed;
-        if (!live() || !await access.revalidate() || !live()) {
-          throw FileFailure.interrupted;
+        if (!live() ||
+            !await s._measure(TransferStep.authorization, access.revalidate) ||
+            !live()) {
+          throw TransportFailure.authentication;
         }
         await checkRead();
       }
@@ -330,29 +439,32 @@ final class TransferCoordinator extends ChangeNotifier {
       started = true;
       await sender.send(fileHeader(s.id, size), admit, refresh: refresh);
       while (s.bytes < size) {
-        if (!live()) throw FileFailure.interrupted;
+        if (!live()) throw TransportFailure.authentication;
         final n = (size - s.bytes).clamp(1, transferChunk);
-        final bytes = await file.read(n);
+        final bytes = await s._measure(TransferStep.source, () => file.read(n));
         if (bytes.length != n) throw FileFailure.storage;
         if (clock.elapsed - checked >= const Duration(seconds: 1)) {
           await validate();
         } else if (android != null && remaining < n) {
           await checkRead();
         }
-        await sender.send(bytes, admit, refresh: refresh);
+        await s._measure(
+          TransferStep.send,
+          () => sender.send(bytes, admit, refresh: refresh),
+        );
         // Charge the entire chunk even if a partial write needed a fresh
         // check. This may probe early, never late.
         if (android != null) remaining -= n;
         _advance(s, n);
       }
       _set(s, TransferPhase.verifying);
-      final digest = await file.digest();
+      final digest = await s._measure(TransferStep.source, file.digest);
       if (digest.length != 32) throw FileFailure.integrity;
       await validate();
       await sender.send(digest, admit, refresh: refresh);
       _set(s, TransferPhase.sent);
     } catch (e) {
-      if (session != null) _failed(session, e);
+      if (session != null) _failed(session, e, sender.stopReason);
       if (started) sender.cancel();
     } finally {
       try {
@@ -371,7 +483,10 @@ final class TransferCoordinator extends ChangeNotifier {
     _closed = true;
     final active = [?_outgoing, ?_incoming];
     for (final s in active) {
-      if (s.cancellable) s._abort();
+      if (s.cancellable) {
+        s._failure ??= TransferFailure.shutdown;
+        s._abort();
+      }
     }
     await Future.wait(active.map((s) => s._done.future));
     dispose();

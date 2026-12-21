@@ -4,7 +4,9 @@
 
 Seekspan searches filenames on **this device** by default. You can also search explicitly shared folders on paired devices over a private LAN. Choose folders, refresh them manually, and search their last complete indexes on Windows x64 or Android ARM64. The local index survives restart. Devices can pair and check a connection on a controlled private LAN. You can save separate folder permissions for each paired device, even offline. Use Download on an eligible remote result to save one verified copy. Settings applies System, Light or Dark for the current session.
 
-See the [release gates](docs/RELEASE_READINESS.md) and [security audit](docs/SECURITY_AUDIT.md) for the tested scope. Use synthetic files on a controlled private network during evaluation.
+See the [release gates](docs/RELEASE_READINESS.md) and [security audit](docs/SECURITY_AUDIT.md) for the tested scope. Use synthetic files on a controlled private network during evaluation. See [third-party notices](THIRD_PARTY_NOTICES.md) for the current internal builds.
+
+Keep both apps visible during the network transfer. Hiding either app stops LAN access. A source refresh or change to sharing can interrupt a send even if it concerns another folder. If a transfer stops, check current access, enable networking on both devices and search again. A retry starts at zero. Check the selected folder before retrying an unconfirmed save, especially on Android.
 
 ## Search a local folder
 

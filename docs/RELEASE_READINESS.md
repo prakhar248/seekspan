@@ -1,33 +1,49 @@
 # Seekspan v0.1.0 release readiness
 
-**Decision on 21 December 2026 — conditional go for internal preparation only. Hold public distribution and candidate sign-off.** The frozen MVP has working end-to-end evidence for its intended Windows and Android pair. There is enough evidence to prepare a candidate and finish the gates below. A physical 1 GiB send failed under overlapping load. The root cause remains open despite the successful repeat. Signing, packaging, hosted verification and notices also remain open. No release, production key, version bump, commit or push was made.
+**21 December 2026 — proceed with internal preparation only. Hold candidate sign-off and public distribution.** The follow-up on fix/release-readiness started at clean 3d46d3786ba3ef7dadf952298c76ac3d6c769b8b, merge #16. The [finding register](SECURITY_AUDIT.md#findings-register) separates the corrected search race from the still unexplained physical interruption. See the [new trials](TESTING.md#release-closure) and the [prior external permission experiment](SECURITY_AUDIT.md#android-grant-loss).
 
-Reviewed `fix/mvp-hardening` starting from clean `a8ecb2e18a2b9bf35b7cdc5dcc6bc9bc006d41a4` with subsequent working-tree changes. Read the [finding register](SECURITY_AUDIT.md#findings-register), [Android grant-loss experiment](SECURITY_AUDIT.md#android-grant-loss) and [benchmark record](TESTING.md#hardening-audit). This assessment does not establish independent certification.
+## Current validation
+
+On Flutter 3.50.2 and Dart 3.14.2, locked resolution, formatting and analysis passed. The Windows suite passed 431 with two skips, including 253 peer passes. The isolated Android instrumentation suite passed 36. Both normal release configurations built at 1.0.0+1. See [local checks and artifact hashes](TESTING.md#local-checks-and-artifacts).
+
+The [physical measurements](TESTING.md#physical-measurements) include every recorded trial. All 18 completed copies matched independent hashes. The pair reconnected across an address change with discovery stopped on Windows. During the [reverse transfers](TESTING.md#storage-network-and-lifecycle) the Android provider preserved both copies in the same synthetic folder. The separate intended output folder remained empty. Verify folder choice and the resulting location during operator acceptance.
 
 ## Release gates
 
-| Gate | State | Evidence and remaining work |
+| Gate | Classification | Evidence or next action |
 | --- | --- | --- |
-| Critical findings | Clear in scope | None confirmed. Reopen on new evidence. |
-| High findings | Clear in scope | None confirmed. A signing prerequisite remains a distribution gate. |
-| Medium and low findings | Conditional | SS-01 through SS-06 have focused changes and local evidence. SS-09 remains open. External grant timing, cleanup after OS failure and heavy-load reliability have residual uncertainty. |
-| Data loss | Conditional | Existing Windows target survived collision. Faults, interrupted transfers and integrity errors did not report a verified save. Android public creation is non-atomic. Complete real interruption and provider recovery checks. |
-| Authorization | Pass for tested paths | No grants after pairing or re-pairing. Both ranking branches scoped. Active withdrawal, revocation and shutdown interrupted live transfers. No new offers after confirmed read loss. |
-| Migration | Pass for synthetic histories | v1–v5 upgrade coverage, v6 rollback, foreign keys and newer-schema refusal. Missing Windows identity stays null until refresh. Verify a disposable real upgrade on the final package. |
-| Native resources | Conditional | Reader leases, close paths, descriptor checks, guarded NTFS handles and test cleanup covered. Test force-stop during staging and publication, privileged symlink fixtures and prolonged provider stalls. |
-| Reliability | **Hold sign-off** | Investigate SS-09 and establish a tested operating limit for concurrent load. Separate transport idle expiry, scheduling delay, provider activity and policy denial with timestamped, metadata-free diagnostics. Retest both directions under load. |
-| Automated checks | Local pass | Locked and ordinary Pub resolution, Dart formatting including tool, analysis, 424 Flutter passes with two skips, 248 peer passes within that coverage and 36 physical Android instrumentation passes. No new package. |
-| Physical acceptance | Partial | Camera pairing twice, both search directions, search-only, combined and offline UI, live changes, restart and all ten verified copies passed with assistance. Outstanding manual items below. |
-| Performance | Conditional | Scanner, 100,000-file indexing, queued search, fresh TLS, revalidation costs and file sizes through 1 GiB measured. Large transfers have limited samples. Record more runs before setting expectations. |
-| Dependencies | Partial | 122 version queries with no OSV match. Vendor components and license reconciliation remain. See [supply chain scope](SECURITY_AUDIT.md#supply-chain-and-packaging). |
-| Hosted CI | **Pending** | Ubuntu 24.04 workflow reviewed. The current branch has no hosted result for these local edits. Run on a clean hosted runner when authorized. Native Windows and Android checks are separate. |
-| Android signing | **Blocked for distribution** | APK v2 verifies under Android Debug. Choose a production signing and recovery process, validate upgrade paths and verify a signed candidate. No key creation was authorized or performed. |
-| Windows packaging | **Blocked for distribution** | x64 release runner built, unsigned. Decide packaging, support/cache continuity, signing, installation, upgrade and uninstall behavior. Test on a clean supported host. |
-| Documentation | Updated | Workflow, threats, checks and release limits documented. Keep adverse measurements with successful retries. |
-| Privacy | Pending publication review | Explain private plaintext metadata, OS backup limits, discovery visibility, exported signing material during TLS, camera handling, opt-in query disclosure, granted enumeration, recipient retention, temporary copies and deletion limitations. Finalize public disclosures and notices. |
-| Supported systems | Partial | Windows 11 build 26300 x64 on local NTFS and OnePlus Nord 4 Android 16 API 36 ARM64 were exercised. Minimum APK API 24. Android retrieval requires API 29 or later and system local storage. Test lower API levels, permission restrictions and other devices before extending claims. |
+| SS-01–07 | Resolved with regression evidence | Scoped fixes only. No critical or high product finding confirmed in the earlier review. New ordered contention, timeout, withdrawal, lifecycle and migration tests supplement earlier evidence. |
+| SS-09 reliability | Open release blocker | Search overlap failed in three of four 100 MiB trials before the fix and zero of four after. The original 288 MiB interruption lacks cause evidence. Obtain an idle baseline and repeat sustained mixed load in both directions with sender and receiver timing before setting support limits. |
+| External Android grant loss | Accepted documented operating limitation | 256 KiB or 250 ms admission budget. External detection is sampled. Prior buffered bytes cannot be withdrawn. Settings-driven removal remains unverified. |
+| Storage | Accepted documented operating limitation | Supported NTFS and system SAF only. Windows rename does not replace. Android public copy is non-atomic. Never promise automatic cleanup of ambiguous public output. |
+| Interruption and upgrade | Unverified | Injected capacity and publication failures, native missing provider and synthetic v5 migration are covered. Forced Windows exit during staging left no file. Check provider crash during public save, interrupted rename, live backup restore and installed upgrade on actual candidates. |
+| Network and UI | Unverified | See [measurements](TESTING.md#release-closure) and the operator checklist below. Driver activity cannot sign off an uninstrumented UI. |
+| Notices and privacy | Open release blocker | [Inventory](../THIRD_PARTY_NOTICES.md) and [supplement](../THIRD_PARTY_LICENSES.txt) prepared. Confirm font and embedded terms, recipient access to notices and disclosures on final artifacts. |
+| Current hosted build | Unverified | The merged revision passed. A successful fresh job for these uncommitted changes is still required. |
+| SS-08 signing and packaging | Open release blocker | Android release still uses Android Debug. Windows is an unsigned runner directory. Decisions, installation testing and production provenance are outstanding. |
+| Platform range | Unverified | Windows 11 x64 local NTFS and OnePlus Nord 4 Android 16 ARM64 are the evaluation pair. Test older supported devices and restrictions before broadening claims. |
 
-## Build identity and checks
+## Hosted CI
+
+Inspected [run 50776951800](https://github.com/prakhar248/seekspan/actions/runs/50776951800) for the main push at 3d46d37 and [job 156693374304](https://github.com/prakhar248/seekspan/actions/runs/50776951800/job/156693374304). Ubuntu 24.04 passed locked resolution, formatting (111 files), analysis and 375 tests with 51 skips. Cache hits included Flutter stable 3.50.2 at 7ba05ddf9b and Pub. This is evidence for the merge, with different platform skips. It does not prove a cold download or validate these local changes.
+
+The workflow grants contents read, disables persisted checkout credentials and pins checkout and flutter-action by full SHA. It enforces the Pub lock, uses --no-pub for analysis and tests, and now formats lib, test and tool. The default test discovery includes test/peer. Physical and benchmark tools remain opt-in. A clean runner needs network access to fetch the pinned SDK, Pub archives and SQLite hook asset, plus working native build tools. The locked hook checks the selected native digest. Action internals, OS image drift, cold bootstrap and full Gradle dependency verification remain separate concerns. No Android or Windows build runs on this Ubuntu job.
+
+After approving the diff and authorizing a commit and push, publish fix/release-readiness to the origin, then open a PR targeting main or choose **Actions → CI → Run workflow → fix/release-readiness → Run workflow**. A branch push alone does not match the push filter. Check the exact head SHA, job steps, native asset resolution, results and skips. Archive the run URL and inspect failures before signing off. No remote write or trigger was performed here.
+
+## Internal release preparation
+
+Owner decisions are required before changing version, choosing distribution channels, selecting a project license or adopting signing identities.
+
+1. Approve the v0.1.0 mapping from the existing 1.0.0+1 scaffold, monotonically increasing Android code and Windows package/file versions. Check any existing install paths and downgrade rules. Do not assume a debug install can upgrade to a differently signed package.
+2. Approve Android key custody, offline backup, recovery, rotation and upload versus app-signing responsibilities. Gate release tasks on a protected signing configuration with no debug fallback. Keep secrets out of source, artifacts and logs. After approval, build both the selected APK splits and AAB from lib/main.dart and the same lock. Inspect bundle-generated APKs, verify certificate fingerprints, ABI, mapping files, manifest, target 36, min 24, optional camera, no broad storage grant and all backup rules. Exercise API 24–28 search-only and API 29+ supported local-provider retrieval separately. See [Android signing guidance](https://developer.android.com/studio/publish/app-signing).
+3. Approve Windows installer or MSIX, publisher identity, timestamping and support baseline. Include the entire x64 runner, data, DLLs, native assets, notices and approved runtime prerequisites. Verify identity storage, DPAPI scope, app support/cache locations, firewall behavior, repair, upgrade, uninstall and retained user data. See [Flutter Windows deployment](https://docs.flutter.dev/deployment/windows).
+4. Review plaintext index and trust storage, OS backup limits, transient key access, camera use, LAN presence and query disclosure, recipient retention, grant timing, staging residue and deletion limits. Approve final disclosures and notices. No channel or project license has been chosen.
+5. Build from reviewed, pinned inputs on clean isolated workers. Restrict signing access, record tool versions and source revision, and remove synthetic hooks. Check signatures first, then record SHA-256, size and version for every final artifact. Keep symbols and private logs separate. Test clean install, same-signer upgrade, mismatched signer refusal, rollback safety and v5 migration on disposable data. Verify trust, grants and metadata. Refresh old Windows folders to enable retrieval. Do not reset databases or reuse test keys.
+
+## Historical build identity and checks
+
+These sizes and hashes refer only to the earlier hardening review. Use the [current validation record](TESTING.md#release-closure) for this branch.
 
 Flutter 3.50.2 stable at 7ba05ddf9b, Dart 3.14.2, SQLite 3.54.1 in the host benchmark, schema 6. Both Windows and Android are still the 1.0.0+1 scaffold. v0.1.0 remains the intended product release.
 
@@ -41,23 +57,18 @@ Ran `flutter build windows --release --no-pub` and `flutter build apk --release 
 
 ## Manual acceptance
 
-A tick means the stated scope was exercised. It does not indicate every possible platform condition was covered.
+Run on clean, uninstrumented candidates with synthetic data. Record build hash, OS, operator, date, expected versus observed result and any residue for each item. All boxes refer to final human acceptance and remain open. See [current assisted results](TESTING.md#storage-network-and-lifecycle) and [earlier measurements](TESTING.md#physical-release-mode-measurements).
 
-- [x] Fresh isolated apps opened offline. Synthetic folders contained 29 files on each device. Cold start preserved local indexes and pairing and required networking to be enabled again.
-- [x] Operator scanned Windows QR with the OnePlus camera. Both apps reported pairing. Checked no initial sharing, explicit folder grants, search only and authorized pagination of 20 then 4 results. A separate unshared root and SQL exclusion are covered by automation.
-- [x] Both directions of live search worked. The operator reported combined local and phone matches on Windows and retained Windows results with the phone offline or unreachable after editing the query.
-- [x] Verified independent source and destination SHA-256 for empty Unicode, 1 MiB, 10 MiB, 100 MiB and 1 GiB in each direction. Android selected a synthetic destination through the real picker. The Windows driver supplied the save folder. Tested Windows collision, receiver cancellation, grant loss, active withdrawal, source networking shutdown and active peer revocation.
-- [x] After revocation each test trust list was empty. Following the operator's second QR pairing, both showed one peer and zero grants. Both denied metadata queries until explicitly regranted. Test networking was turned off before shutdown.
-- [ ] On an uninstrumented candidate, have the operator drive both native pickers, initial onboarding, local-only filtering, a failed and recovered refresh, a migrated Windows folder and duplicate folder labels. Check consent against the intended folder ID and timestamp. Verify search-only denial using the product UI on both sides.
-- [ ] Exercise manual full-fingerprint pairing, camera denial and recovery, stale invitations, address reassignment, hotspot change, disabled multicast and an actual network drop. Repeat an offline partial query in the Android UI. Do not alter security controls to obtain a pass.
-- [ ] Measure Settings-driven grant removal where supported, check recovery after provider refusal and force-stop at save boundaries, and verify backup and device-transfer exclusions on actual restore. Inspect any partial public output manually before retrying.
-- [ ] Run light/dark themes, smallest supported viewport, large fonts, keyboard traversal and screen readers on final hardware. Automated widget evidence includes keyboard approval dismissal, scaling, desktop/mobile sizing and transfer phases. A complete accessibility walkthrough is outstanding.
-- [ ] Repeat a load matrix on isolated devices with and without builds, concurrent search and indexing, backpressure and delayed storage. Preserve failures, verify hashes and account for every artifact. A local index operation intentionally invalidates serving authority. Do not weaken checks to meet performance targets.
+- [ ] Fresh install both apps. Verify offline onboarding, networking off, empty trust and clear consent. Cancel each folder picker once. Index separate nested folders with duplicate labels and an unselected neighbor. Filter locally, fail and recover a refresh and check migrated Windows guidance.
+- [ ] Scan a Windows QR with the actual Android camera under light and dark themes. Deny camera permission, recover and use manual full-fingerprint fallback. Reject expired and superseded invitations. Cancel from each device in turn. Compare full identities, approve and confirm.
+- [ ] Verify private defaults, folder identity and timestamp clarity. Grant search only, confirm no download, then grant retrieval separately. Check duplicate filenames, combined results, remote pagination and partial results with one peer offline.
+- [ ] Download each way through real destination pickers. Check the displayed folder and actual saved location against a distinct intended destination. Cancel at selection and mid-transfer from each side. Verify hashes, non-replacement, provider refusal, incomplete-file warnings, storage recovery and retry from zero.
+- [ ] Withdraw sharing and revoke the peer during active work. Exercise Settings-driven external permission removal separately. Restart both apps. Check retained index, expected trust and permissions, networking off, durable revocation and empty grants on fresh pairing.
+- [ ] Change addresses and controlled hotspots, block discovery through the test setup, try manual entry and reconnect a trusted device. Confirm a changed identity fails. Drop the link during a transfer and inspect both sides before retry.
+- [ ] Try large text, light/dark contrast, small phone, rotation and resizable mobile views where available. Resize Windows, traverse by keyboard, dismiss dialogs, check focus, announcements and screen reader output.
 
 ## Handoff and residual limits
 
 The supported evaluation boundary is an explicit private IPv4 LAN, foreground apps, owner-selected local NTFS and the supported system SAF provider. Pairing, discovery and endpoint selection convey no file rights. Metadata is historical, search can enumerate a permitted index, and recipients can retain results and files. Trust in the local account, OS and provider is fundamental. Sampling a persisted read trades a bounded admission window for fewer provider operations. This limitation is acceptable for isolated evaluation while the UI and operator can stop sharing directly. It is not a zero-byte external revocation promise.
 
-The work touches CI and Gradle integrity checks, the Android transfer worker and native test, TLS file admission, grant revalidation, Windows handle cleanup, transfer coordination and UI, Index and folder consent, six Dart test files, the root guides, architecture, MVP, protocol, roadmap, testing, threat model and ADR 0012. The two new documents are this review and SECURITY_AUDIT.md. No architecture replacement was required.
-
-The isolated Android applications and generated phone files were removed. The original package and an unrelated pre-existing fixture remained installed. The isolated Windows application was closed. Automatic approval review blocked its cleanup. The private handoff lists Windows fixture and log paths. They include disposable credentials and must stay out of distribution.
+The closure Android app, instrumentation packages and synthetic phone files were removed. The disposable Windows runner and capture stopped. Automatic approval review blocked Windows cleanup. The sibling scratch checkout `ssclose3d46`, its two `com.seekspan.closure3d46` support and cache roots, and the ignored `.dart_tool/closure` directory remain local. Two Flutter plugin junctions in the scratch checkout point into the shared Pub cache. Preserve the targets. Keep test identities, fixtures and diagnostics out of distribution. The earlier hardening artifacts were left alone.

@@ -152,6 +152,6 @@ Connection: close
 
 ### Live admission during file sends
 
-There is no change to the wire format. The source checks the original pin, connection, local epoch and index generation on each partial TLS write. A stalled writer must renew stale evidence before submitting more. Full authorization is repeated after open, at chunk boundaries after one second and before the digest. It cannot be used at two seconds of age. A transfer recheck can wait at most 250 ms for an existing check or listing, then must make its own decision.
+There is no change to the wire format. The source checks the original pin, connection, local epoch and index generation on each partial TLS write. A stalled writer must renew stale evidence before submitting more. Full authorization is repeated after open, at chunk boundaries after one second and before the digest. It cannot be used at two seconds of age. Each transfer recheck can wait at most 250 ms total across competing checks or listings. Recheck on every wake, then require a fresh independent decision.
 
 For an Android source, also require a session-specific persisted read and owner check before the header, after at most 256 KiB of content, when a sample reaches 250 ms of age and before the trailer. Age starts when requesting the sample. No periodic probes are needed while idle. Failed checks interrupt the stream. The receiver rejects missing terminal bytes even if all expected content arrived. See [measurements](SECURITY_AUDIT.md#android-grant-loss).

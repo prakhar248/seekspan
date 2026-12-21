@@ -224,6 +224,8 @@ void main() {
           source = () => file;
           await b.download(row);
           expect(file.checks, 2);
+          expect(a.sessions.single.failure, TransferFailure.authorizationCheck);
+          expect(a.sessions.single.peaks, contains(TransferStep.permission));
           expect(
             a.sessions.single.bytes,
             lessThanOrEqualTo(slow ? 0 : 4 * transferChunk),
@@ -415,6 +417,13 @@ void main() {
         } finally {
           release.complete();
         }
+        for (var i = 0; i < 100 && a.sessions.single.active; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect([
+          a.sessions.single.failure,
+          b.sessions.single.failure,
+        ], contains(TransferFailure.timeout));
       },
       timeout: const Timeout(Duration(seconds: 40)),
     );
@@ -426,6 +435,7 @@ void main() {
         await b.download(row);
         expect(a.sessions.single.bytes, row.size);
         expect(a.sessions.single.phase, TransferPhase.failed);
+        expect(a.sessions.single.failure, TransferFailure.sourceRead);
         expect(b.sessions.single.phase, isNot(TransferPhase.completed));
         expect(output.listSync(), isEmpty);
       },
@@ -436,6 +446,7 @@ void main() {
           .writeAsString('keep');
       await b.download(row);
       expect(b.sessions.single.phase, TransferPhase.failed);
+      expect(b.sessions.single.failure, TransferFailure.publication);
       expect(await old.readAsString(), 'keep');
       expect(output.listSync(), hasLength(1));
     });
@@ -473,6 +484,8 @@ void main() {
       'sender cancel',
       'receiver cancel',
       'remove root',
+      'refresh',
+      'receiver shutdown',
     ]) {
       test(
         '$action during pending second read admits no second chunk',
@@ -497,6 +510,11 @@ void main() {
                 b.cancel(b.sessions.single);
                 await op;
                 await Future<void>.delayed(const Duration(milliseconds: 100));
+              case 'refresh':
+                await index.refresh(root.id).result;
+              case 'receiver shutdown':
+                await client.transport.close();
+                await op;
               case 'remove root':
                 await index.remove(root.id);
             }
@@ -508,6 +526,22 @@ void main() {
             await Future<void>.delayed(const Duration(milliseconds: 10));
           }
           expect(a.sessions.single.bytes, transferChunk);
+          if ([
+            'refresh',
+            'remove root',
+            'withdraw and regrant',
+          ].contains(action)) {
+            expect(
+              a.sessions.single.failure,
+              TransferFailure.policyInvalidated,
+            );
+          }
+          if (action == 'disable') {
+            expect(a.sessions.single.failure, TransferFailure.shutdown);
+          }
+          if (action == 'receiver shutdown') {
+            expect(b.sessions.single.failure, TransferFailure.shutdown);
+          }
           expect(b.sessions.single.phase, isNot(TransferPhase.completed));
           expect(output.listSync(), isEmpty);
         },

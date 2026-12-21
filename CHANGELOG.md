@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed a transfer interruption when search takes the authorization slot again before a waiting send resumes. All waits share the original 250 ms limit and the sender still needs its own fresh check.
+- Retain local transfer failure categories, peak operation times and progress gaps. Added regressions for contention, withdrawal, shutdown, cleanup, migration and repeated LAN cycles.
+- Extended CI formatting to tool scripts. Added [dependency notices](THIRD_PARTY_NOTICES.md), [supplemental license texts](THIRD_PARTY_LICENSES.txt) and [physical load measurements](docs/TESTING.md#release-closure).
+
 - Bounded Android read-grant sampling during retrieval. Revalidate stalled sends and wait briefly for a competing search check without reusing another request’s authority.
 - Explain older Windows index entries that require a refresh. Show the folder ID, last index time and capability together before granting access. Surface unconfirmed storage cleanup separately from publication.
 - Enforce the Pub lock in CI and pin the Gradle distribution checksum. Added [audit evidence](docs/SECURITY_AUDIT.md) and [release gates](docs/RELEASE_READINESS.md).

@@ -158,10 +158,11 @@ class DevicesController extends ChangeNotifier implements SearchNetwork {
     _exchange = null;
     _request = false;
     checking = null;
-    qr.cancel();
-    policy.deactivate();
+    // Mark the local shutdown before policy teardown invalidates sockets.
     final transport = _transport;
     _transport = null;
+    qr.cancel();
+    policy.deactivate();
     final stopped = Future.wait([
       discovery.stop(),
       if (transport != null) transport.close(),
