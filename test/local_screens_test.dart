@@ -39,6 +39,31 @@ Future<void> tap(
 }
 
 void main() {
+  testWidgets('legacy Windows entries explain refresh before retrieval', (
+    t,
+  ) async {
+    final app = uiFixture(
+      initial: [
+        const FolderSummary(
+          'old',
+          'Reports',
+          1,
+          null,
+          null,
+          needsIdentityRefresh: true,
+        ),
+      ],
+    );
+    await launch(t, app);
+    await tap(t, 'Index');
+    expect(
+      find.textContaining('Refresh this folder for secure downloads'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('still search'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'input stays editable behind publication, old response cannot replace the new page',
     (tester) async {

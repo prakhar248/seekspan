@@ -1,5 +1,72 @@
 # Testing and benchmarks
 
+## Hardening audit
+
+December 20–21, 2026. Clean base a8ecb2e, then uncommitted changes on fix/mvp-hardening. See the [finding register](SECURITY_AUDIT.md) and [acceptance checklist](RELEASE_READINESS.md#manual-acceptance). All prior milestone evidence below is historical.
+
+### Reproducing the checks
+
+1. Use the exact Flutter 3.50.2 and Dart 3.14.2 pair. Run `flutter pub get --enforce-lockfile`, `dart format --output=none --set-exit-if-changed lib test tool`, `flutter analyze --no-pub`, `flutter test --no-pub -r expanded` and `flutter test --no-pub test/peer -r expanded`. Final counts were 424 passed with two Windows skips and 248 passed in the peer subset. The clean baseline passed 416 with the same skips. The other-platform adapter and a privilege-dependent symlink case did not run. The 70-test focused pass preceded the later contention and cleanup regressions.
+2. Use the [isolated Gradle override](#android-saf-validation) with an unused package and test package. Verify their actual IDs before installing. AndroidJUnitRunner passed 35 baseline tests and 36 after the active-lease regression. Never install over an operator package. Use separate Windows company and product names in a disposable build and check both support and cache paths before launch.
+3. Build the normal entry point for Windows x64 and Android ARM64. Inspect the actual APK manifest, native libraries, compiled backup resources and signer. Use the [ARM64-only procedure](#local-recovery-validation-december-12-2026) to exclude unrelated JNI libraries while retaining version code 1. No hosted runner executed these changes.
+4. Use test/peer/retrieval_test.dart for the real loopback transport and storage faults. The fast and delayed grant fixtures exercise the 256 KiB and 250 ms admissions. test/peer/sharing_test.dart includes a suspended authorization, a competing search probe and final post-encoding withdrawal. The no-withdrawal contention test failed before the fix. With withdrawal it must still deny. test/transfer_test.dart covers injected capacity and write refusal, exact 8 GiB header arithmetic, missing and extra bytes, digest errors, lost publication replies and cleanup errors. No drive was filled.
+5. For physical loss timing use a disposable instrumented copy only. At a completed source write of 5 MiB, release the exact persisted tree read, confirm absence, start the stopwatch and record completed payload at denial. Attempt another search while absent. Reacquire only the same synthetic grant between samples. Keep local grant changes separate. [Results and limitations](SECURITY_AUDIT.md#android-grant-loss) include all six measured trials. No test endpoint, credential or grant is part of production.
+
+### Host measurements
+
+Windows 11 Home build 26300, x64 Core i5-12450H, 12 logical processors, about 16 GiB RAM, NTFS. Host benchmarks ran in Dart JIT or Flutter test mode with native SQLite 3.54.1. Disk caches, Wi-Fi signal and CPU scheduling were uncontrolled. Some scans overlapped release compilation. Results describe those runs, without an SLA or causal performance comparison.
+
+| Workload | Samples | Observations |
+| --- | ---: | --- |
+| Windows enumeration, 100,000 empty files in bucket directories | 3 | Setup 21.905 s. Scans 11.926, 11.021 and 13.479 s. Median 8,385 files/s, range 7,419–9,074. |
+| Native index of 100,000 files | 1 per phase | Initial 29.888 s including 11.201 s publication. Unchanged 42.355 s including 1.644 s publication. Mixed one insert, update and removal 18.561 s including 1.380 s publication. |
+| Same index disk observations | 1 | Initial staging boundary 40,918,760 B. Mixed DB plus WAL 248,567,192 B before close. DB 123,166,720 B and WAL absent after close. These are boundary sizes, not peak allocation. |
+| Search queued during synthetic indexed publication, 100,000 rows | 1 per phase | Initial publication 3.945 s and queued request 3.968 s. Refresh publication 629 ms and queued request 653 ms. A prior publication is retained until commit. Live peer checks are fenced during index operations. |
+
+Latency below is median / nearest-rank p95 / maximum in milliseconds. The local B-tree benchmark uses 32 timed samples and a 50-row cap. The independent 100,000-row federated benchmark uses 20 fresh authenticated loopback calls per case with a 20-row cap. Different fixtures and page sizes prevent attributing their difference solely to TLS.
+
+| Query shape | Local B-tree | Fresh authorized loopback |
+| --- | ---: | ---: |
+| Exact | 24.43 / 28.08 / 29.88 | 57.14 / 68.06 / 90.01 |
+| Prefix | 1.31 / 1.73 / 2.01 | 23.84 / 35.39 / 35.90 |
+| Common substring | 1.16 / 1.41 / 1.45 | 22.10 / 28.89 / 40.38 |
+| Absent | 21.21 / 25.82 / 26.08 | 59.36 / 84.14 / 84.17 |
+
+Run `dart run tool/benchmark_windows_scan.dart 100000`, `flutter test --no-pub --dart-define=INDEX_SIZES=100000 tool/benchmark_indexing_test.dart -r expanded` and the two benchmark search test files under tool individually. The alternate query backends in that harness remain experimental.
+
+### Physical release-mode measurements
+
+Windows above and OnePlus Nord 4 CPH2661, Android 16 API 36 ARM64, same private Wi-Fi /24, no forwarding or firewall changes. ADB coordinated isolated builds, timings and independent hashes. Temporary local drivers invoked production controllers, supplied a Windows test folder and save location and recorded phase transitions. The operator used the phone picker, actual QR camera and Windows sharing UI. Drivers used the ordinary grant API and the system Android picker for saves. This was a mixed human and automated run. Shorter tests preceded a session interruption. Both apps subsequently cold-started offline with their 29 indexed entries and one peer intact.
+
+Each selected root held 24 numbered text files, an empty Unicode file and 1, 10, 100 and 1,024 MiB fixtures with the first byte set to 42 and the rest zero. Both peers denied unshared search. With search only each returned 20 then 4 hits, without download references. With retrieval enabled, 20 first-page samples per direction over fresh authenticated connections, run concurrently with a 170 ms pause between requests per client, gave 229.11 / 336.94 / 386.73 ms from Windows and 200.76 / 296.61 / 301.02 ms from Android. These are request timings, excluding rendering. Manual endpoint pings worked alongside discovery.
+
+One successful sample per direction and size below. Time runs from the receiver's session start through entry into verification, including connection, authorization, content and trailer. The last column includes local verification, selection and publication. Picker interaction varies substantially. Compare throughput using the verification boundary. Windows Get-FileHash and device sha256sum matched for each published copy.
+
+| Source → receiver | MiB | To verification (s) | MiB/s | Through save (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Android → Windows | 0 | 1.030 | — | 1.051 |
+| Android → Windows | 1 | 1.281 | 0.78 | 1.300 |
+| Android → Windows | 10 | 3.599 | 2.78 | 3.619 |
+| Android → Windows | 100 | 28.085 | 3.56 | 28.123 |
+| Windows → Android | 0 | 0.325 | — | 4.972 |
+| Windows → Android | 1 | 0.505 | 1.98 | 31.643 |
+| Windows → Android | 10 | 3.035 | 3.29 | 9.447 |
+| Windows → Android | 100 | 43.760 | 2.29 | 50.228 |
+| Windows → Android | 1,024 | 230.073 | 4.45 | 244.832 |
+| Android → Windows | 1,024 | 178.046 | 5.75 | 178.064 |
+
+One earlier unmodified 10 MiB Android send took 4.887 s to receiver verification and 4.930 s through save. The different system load precludes crediting the new checks with a speedup. Android can temporarily require both the staged and public copy. Windows uses one same-folder staging object. The source files were length-extended locally with an initial byte written, then the synthetic phone set was copied over USB. Neither peak disk use nor physical 8 GiB handling was tested.
+
+**Interruptions and negative evidence.** A receiver cancellation at 5,373,952 bytes was reported cancelled one millisecond later. The controller slot was free when its future completed. That does not time final kernel handle reclamation. A second Windows download to the same 1 MiB name verified content, failed at publication and left the original hash intact. An Android 100 MiB send stopped at 64,159,744 bytes while instrumentation started. Android networking was off on inspection. Foreground restart and explicit re-enable permitted the successful retry. The first 1 GiB Android send overlapped release compilation and tests. The sender interrupted at 302,317,568 bytes after 167.906 s and the receiver rejected incomplete framing at 302,252,032 bytes after 186.686 s. No completed copy or part remained. These phase times have different origins. A delay near the idle timeout is plausible but does not isolate provider delay, transport backpressure, policy refusal, resource pressure or scheduling. The earlier 983,040-byte incident below remains unexplained.
+
+The lower-load 1 GiB Android-to-Windows retry reached verification in 178.046 s (5.75 MiB/s) and committed in 178.064 s. Its SHA-256 matched. The source logged 4,185 successful read-grant checks taking 10.554 s cumulatively, about 2.52 ms each. No change to deadlines or trust was needed. Success on a repeat does not clear the load-related interruption.
+
+For the successful 1 GiB Android send, 35 samples about five seconds apart showed Windows working set 86.6–88.6 MiB and Android process PSS 76.4–85.9 MiB. For the Windows send, 43 samples showed 85.1–215.6 MiB and 74.8–82.9 MiB respectively. For the interrupted attempt, 30 samples showed 213.8–215.4 MiB and 75.4–88.7 MiB. Working set and PSS are different process-wide measures, affected by load and paging. The sampling interval can miss peaks. No claim of constant total memory follows from these runs.
+
+**Local withdrawal on the physical link.** During separate Android sends of the 100 MiB fixture, withdrawing folder access, stopping networking and revoking the peer interrupted the sender at 12,582,912, 12,648,448 and 19,595,264 bytes respectively. The receiver rejected incomplete transfers at 12,517,376, 12,648,448 and 19,595,264 bytes. The next query after withdrawal returned unavailable. A query while the source was off reported a transport failure. Re-enabling and checking both endpoints allowed a new request. Both trust lists became empty after local revocations. After another operator-assisted camera pairing, both reported one peer, zero grants and no query results from the remote device. With a fresh search-only phone grant, the operator saw both sources in Windows Search. With phone networking off and an edited query, Windows results remained visible and the phone showed offline or unreachable. Previously published hashes remained intact. These counters describe terminal progress. The interval between an individual UI action and the final partial socket write was not independently instrumented.
+
+## Historical testing notes
+
 The seven application shell widget tests cover startup, navigation, responsive resizing, appearance, empty states and large-text layouts. The database tests in `test/database_test.dart` run the real worker and native SQLite against fresh on-disk files with synthetic metadata. Coverage includes schema initialization and rejection, foreign keys and cascading metadata deletion, Unicode and nullable metadata, stable IDs, concurrent requests, close and reopen, bounded paging, transactional rollback and the FTS5 capability probe.
 
 From the repository root, run `flutter pub get`, `dart format --output=none --set-exit-if-changed lib test`, `flutter analyze --no-pub` and `flutter test --no-pub`. On Windows, Flutter needs permission to create plugin links on a fresh checkout or after a plugin change. Developer Mode provides this for a regular development shell. A shell with explicit symlink privileges also works. Flutter generates the links under the ignored `windows/flutter/ephemeral/` directory. Use `flutter test --no-pub test/database_test.dart` to run the database suite by itself.

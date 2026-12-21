@@ -176,12 +176,14 @@ final class WindowsTransfer {
   }
 
   void close() {
+    var closed = true;
     try {
       if (_temporary) _disposition(true);
     } finally {
       for (final h in _guards.reversed) {
-        _fs.close(h);
+        if (!_fs.close(h)) closed = false;
       }
     }
+    _require(closed);
   }
 }

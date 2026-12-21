@@ -63,6 +63,12 @@ class TransfersScreen extends StatelessWidget {
                             '${fileSize((s.bytes * 1000 / s.elapsed.inMilliseconds).round())}/s average',
                         ].join(' · '),
                       ),
+                      if (s.cleanupUnconfirmed)
+                        Text(
+                          s.incoming && s.phase != TransferPhase.completed
+                              ? 'Cleanup unconfirmed. Check the destination for partial files.'
+                              : 'Storage cleanup unconfirmed.',
+                        ),
                       if (s.cancellable)
                         Align(
                           alignment: Alignment.centerLeft,
@@ -109,7 +115,7 @@ class TransfersScreen extends StatelessWidget {
         'Unavailable · Check sharing and refresh the search.',
       FileFailure.busy => 'Busy · Try again when the other operation finishes.',
       FileFailure.integrity ||
-      FileFailure.framing => 'Verification failed · File discarded.',
+      FileFailure.framing => 'Verification failed · No copy published.',
       _ =>
         s.incoming
             ? 'Save failed · Check free space and choose a fresh destination. Check for partial output.'

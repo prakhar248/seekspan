@@ -258,6 +258,11 @@ class _Folder extends StatelessWidget {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
+              if (folder.needsIdentityRefresh)
+                const Text(
+                  'Refresh this folder for secure downloads. The older index '
+                  'lacks file identity checks. You can still search the names.',
+                ),
               if (folder.warning case final warning?) ...[
                 const SizedBox(height: 6),
                 Semantics(

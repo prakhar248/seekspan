@@ -4,6 +4,8 @@
 
 Seekspan searches filenames on **this device** by default. You can also search explicitly shared folders on paired devices over a private LAN. Choose folders, refresh them manually, and search their last complete indexes on Windows x64 or Android ARM64. The local index survives restart. Devices can pair and check a connection on a controlled private LAN. You can save separate folder permissions for each paired device, even offline. Use Download on an eligible remote result to save one verified copy. Settings applies System, Light or Dark for the current session.
 
+See the [release gates](docs/RELEASE_READINESS.md) and [security audit](docs/SECURITY_AUDIT.md) for the tested scope. Use synthetic files on a controlled private network during evaluation.
+
 ## Search a local folder
 
 1. Open **Index → Add folder**. Windows accepts a local NTFS directory below a drive root. Avoid links, network locations, cloud placeholders and Seekspan storage. Android opens the system tree picker. Choose a local folder in device storage, select **Use this folder** and allow access. Seekspan persists read access only.
@@ -63,12 +65,14 @@ Only published historical observations are searched. Names may have changed. Sea
 
 ## Download a verified copy
 
-1. Update both devices. Transfers require Windows x64 with local NTFS or Android 10 (API 29) or newer with system local storage. On Windows, **refresh any folder indexed before schema 6** in Index. Pair and enable both **Search metadata** and **Retrieve files** for the intended peer and folder on the source. Keep both apps visible and online.
+1. Update both devices. Transfers require Windows x64 with local NTFS or Android 10 (API 29) or newer with system local storage. On Windows, **refresh any folder indexed before schema 6** in Index. The older index contains names but no record of which NTFS objects were scanned. The notice stays until a complete refresh supplies that evidence. Match the folder ID and last index time in the sharing confirmation with the intended folder in Index. Pair and enable both **Search metadata** and **Retrieve files** for the intended peer and folder on the source. Keep both apps visible and online.
 2. [Search across devices](#search-across-devices) and check the source fingerprint label. Choose **Download** on the remote row. If only search is available, check the source permissions, refresh its index and search again. Unsupported names, missing size or modification time and files over 8 GiB are ineligible.
 3. On Windows, select a local NTFS folder. The original safe basename is used. Choose another folder if that name already exists. On Android, wait for verification, then choose a **local folder** in the system picker and allow the save. Keep space for a private copy and the final document. The provider can adjust duplicate names. Opening the Android picker turns networking off. Turn it on again for the next request.
 4. **Transfers** shows progress and the last 20 sessions while the app stays open. Cancel before saving or cancel the picker. Wait for **Completed · Verified and saved** on the receiver. Sender completion only confirms submission. If saving failed, inspect the chosen folder for partial output. Retry starts again from zero. For an expired result or a changed grant, run a new search.
 
 A verified digest confirms that the bytes match what the paired source sent. Only download from a source you trust. See [retrieval design and limitations](docs/adr/0012-verified-retrieval.md).
+
+If a save or cleanup is unconfirmed, inspect the destination before retrying. Check for partial files and existing copies. On Android, another app or system change can remove folder access during a send. Seekspan samples the live grant at least every 256 KiB or 250 ms of active admission. Bytes already in transit can still arrive. Use the local sharing or device controls to stop future application writes immediately.
 
 ## How the MVP is meant to work
 

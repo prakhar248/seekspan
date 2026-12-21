@@ -64,9 +64,13 @@ internal class SafSource(
     private lateinit var initial: StructStat
     private var offset = 0L
 
-    private fun checkDocument() {
+    fun checkRead() {
         signal.throwIfCanceled()
-        check(permissions.ownedRead(tree, owner))
+        check(leased && permissions.ownedRead(tree, owner))
+    }
+
+    private fun checkDocument() {
+        checkRead()
         val parent = DC.buildDocumentUriUsingTree(tree, DC.getTreeDocumentId(tree))
         check(DC.isChildDocument(resolver, parent, uri))
         checkNotNull(resolver.query(uri, columns, null, null, null, signal)).use {

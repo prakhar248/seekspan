@@ -55,11 +55,16 @@ class WindowsStorage implements TransferStorage {
   late final _replies = StreamIterator<dynamic>(_port);
   SendPort? _worker;
   Future<dynamic>? _writing;
+  bool _cleanupFailed = false;
   late final String _name;
 
   Future<dynamic> _next() async {
     if (!await _replies.moveNext() || _replies.current == null) {
       _worker = null;
+      throw FileFailure.storage;
+    }
+    if (_replies.current == false) {
+      _cleanupFailed = true;
       throw FileFailure.storage;
     }
     return _replies.current;
@@ -130,8 +135,11 @@ class WindowsStorage implements TransferStorage {
       }
       if (_worker != null) {
         _worker!.send(false);
-        while (await _replies.moveNext() && _replies.current != null) {}
+        while (await _replies.moveNext() && _replies.current != null) {
+          if (_replies.current == false) _cleanupFailed = true;
+        }
       }
+      if (_cleanupFailed) throw FileFailure.storage;
     } finally {
       _port.close();
     }
@@ -181,6 +189,9 @@ Future<void> _runWindowsTransfer(
     commands.close();
     try {
       file?.close();
+    } catch (_) {
+      // A distinct marker precedes the exit signal. Never send an OS error.
+      reply.send(false);
     } finally {
       arena.releaseAll();
     }
@@ -201,6 +212,7 @@ class AndroidStorage implements TransferStorage {
   }
 
   final _id = requestId();
+  Future<void> checkRead() => _call<void>('checkRead');
   Future<void> interrupt() async {
     try {
       await _call<void>('interrupt');

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,7 @@ import 'package:seekspan/features/transfers/presentation/transfers_screen.dart';
 class _Sink implements TransferStorage {
   String mode = '';
   final sha = SHA256Digest();
+  bool failClose = false;
   int commits = 0, closes = 0, maxChunk = 0;
   @override
   Future<bool> stage(String name, int size) async {
@@ -43,11 +45,13 @@ class _Sink implements TransferStorage {
   Future<void> publish() async {
     if (mode == 'save') throw FileFailure.storage;
     commits++;
+    if (mode == 'lostReply') throw FileFailure.storage;
   }
 
   @override
   Future<void> close() async {
     closes++;
+    if (failClose) throw FileFailure.storage;
   }
 
   @override
@@ -95,6 +99,56 @@ void main() {
       if (sink.mode == 'extra') await receiver.add(Uint8List(1));
     });
     addTearDown(transfers.close);
+  });
+  test(
+    '8 GiB includes the full trailer without allocating a payload',
+    () async {
+      final id = requestId();
+      const boundary = 8589934592;
+      expect(maxFileBytes, boundary);
+      final header = fileHeader(id, boundary);
+      expect(ascii.decode(header), contains('Content-Length: 8589934624\r\n'));
+      final frame = FileReceiver(id, boundary, (_) async => fail('no payload'));
+      await frame.add(header);
+      expect(frame.finish, throwsA(FileFailure.framing));
+      for (final bad in [-1, boundary + 1]) {
+        expect(
+          () => FileReceiver(id, bad, (_) async {}),
+          throwsA(FileFailure.framing),
+        );
+      }
+    },
+  );
+  test(
+    'saving fences cancellation and lost replies never imply success',
+    () async {
+      transfers.addListener(() {
+        final s = transfers.sessions.first;
+        if (s.phase == TransferPhase.saving) transfers.cancel(s);
+      });
+      await transfers.download(row);
+      expect(transfers.sessions.first.phase, TransferPhase.completed);
+      sink.mode = 'lostReply';
+      await transfers.download(row);
+      expect(sink.commits, 2);
+      expect(transfers.sessions.first.phase, TransferPhase.failed);
+      expect(transfers.busy, isFalse);
+    },
+  );
+  test('cleanup errors remain visible without undoing a saved copy', () async {
+    sink.failClose = true;
+    for (final mode in ['write', '']) {
+      sink.mode = mode;
+      await transfers.download(row);
+      final session = transfers.sessions.first;
+      expect(session.cleanupUnconfirmed, isTrue);
+      expect(
+        session.phase,
+        mode == 'write' ? TransferPhase.failed : TransferPhase.completed,
+      );
+      expect(transfers.busy, isFalse);
+    }
+    expect(sink.commits, 1);
   });
   test('unsafe path components and reserved names', () {
     for (final name in [

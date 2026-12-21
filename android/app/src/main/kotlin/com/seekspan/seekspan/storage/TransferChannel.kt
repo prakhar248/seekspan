@@ -21,7 +21,13 @@ import java.util.concurrent.TimeUnit
 
 internal class TransferChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
     private val main = Handler(Looper.getMainLooper())
-    private val worker = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue(6))
+    private val worker = object : ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue(6)) {
+        // Drain accepted operations before cleanup, even when the queue was
+        // full at detach. No further submit can race a terminated executor.
+        override fun terminated() {
+            clear(null)
+        }
+    }
     private val key = "seekspan.destination." + UUID.randomUUID()
     private var picker: ActivityResultLauncher<Intent>? = null
     private var picking: Pair<String, MethodChannel.Result>? = null
@@ -73,17 +79,19 @@ internal class TransferChannel : FlutterPlugin, ActivityAware, MethodChannel.Met
     private fun input(id: String) = checkNotNull(source?.takeIf { it.first == id }).second
 
     private fun clear(id: String?) {
+        var closed = true
         if (id == null || source?.first == id) {
             val old = source
             source = null
             reading = null
-            runCatching { old?.second?.close() }
+            if (runCatching { old?.second?.close() }.isFailure) closed = false
         }
         if (id == null || sink?.first == id) {
             val old = sink
             sink = null
-            runCatching { old?.second?.close() }
+            if (runCatching { old?.second?.close() }.isFailure) closed = false
         }
+        if (id != null) check(closed)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -124,6 +132,7 @@ internal class TransferChannel : FlutterPlugin, ActivityAware, MethodChannel.Met
                     try { file.open() } catch (e: Exception) { clear(id); throw e }
                     null
                 }
+                "checkRead" -> { input(id).checkRead(); null }
                 "read" -> input(id).read(args["count"] as Int)
                 "stage" -> {
                     check(sink == null)
@@ -160,7 +169,6 @@ internal class TransferChannel : FlutterPlugin, ActivityAware, MethodChannel.Met
         channel.setMethodCallHandler(null)
         onDetachedFromActivity()
         interrupt(null)
-        worker.execute { clear(null) }
         worker.shutdown()
     }
 }
