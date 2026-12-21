@@ -161,6 +161,19 @@ void main() {
       await t.sendKeyEvent(LogicalKeyboardKey.space);
       await t.pumpAndSettle();
       expect(find.text('Allow metadata search?'), findsOneWidget);
+      final dialog = find.byType(AlertDialog);
+      for (final detail in [
+        'Reports',
+        'Folder ID',
+        'Last indexed',
+        'without downloading files',
+      ]) {
+        expect(
+          find.descendant(of: dialog, matching: find.textContaining(detail)),
+          findsOneWidget,
+        );
+      }
+      expect(find.textContaining('sensitive-locator'), findsNothing);
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await t.pumpAndSettle();
       expect(values(t), [false, false]);

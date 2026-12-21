@@ -2,7 +2,7 @@
 
 ## Project status
 
-Seekspan implements local indexing, manual and QR pairing, and authenticated connectivity checks on Windows and Android. There is no supported product release. Reports may concern the current repository or a design flaw in the proposed peer protocol. Identify which one the report affects so the maintainer can update the code or design accordingly.
+Seekspan implements local indexing, manual and QR pairing, authenticated connectivity checks, live filename search and verified single-file retrieval on Windows and Android. There is no supported product release. Reports may concern the current repository or a design flaw in the proposed peer protocol. Identify which one the report affects so the maintainer can update the code or design accordingly.
 
 ## Report a concern privately
 
@@ -14,6 +14,8 @@ In the private report, include the affected commit or document section, platform
 
 Use a controlled private network. Verify both complete public-key fingerprints directly on the devices before approving. Treat a photographed or shared code as compromised. Cancel and refresh it, check both trusted lists, and revoke unexpected entries on each device. Camera access is optional. Devices starts offline and manual fingerprint pairing remains available.
 
-Discovery provides unverified addresses. A provisional QR pin is limited to proof of an invitation over mutual TLS. A trusted device can exchange a connection check only. Local folder registration grants no peer access. External review is still needed before sharing personal data.
+Discovery provides unverified addresses. A provisional QR pin is limited to proof of an invitation over mutual TLS. Pairing alone allows a connection check. Each source must separately authorize metadata search and file retrieval per registration. Local folder registration grants no peer access. A search grant permits enumeration and a retrieval grant permits copying. Recipients can retain earlier results and downloads.
+
+Changes through Seekspan interrupt affected sends before the next application write. Android can leave an open descriptor readable after losing its grant. The [measured limits](docs/SECURITY_AUDIT.md#android-grant-loss) apply to admission during a running transfer. Transport buffers and prior disclosures cannot be recalled. External review is still needed before sharing personal data.
 
 Read the [threat model](docs/THREAT_MODEL.md#qr-pairing), [wire contract](docs/PROTOCOL.md#qr-bootstrap-v1) and [withdrawal and recovery rules](docs/adr/0008-production-pairing.md).

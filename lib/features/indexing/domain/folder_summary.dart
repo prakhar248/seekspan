@@ -8,8 +8,9 @@ class FolderSummary {
     this.name,
     this.files,
     this.lastSuccess,
-    this.outcome,
-  );
+    this.outcome, {
+    this.needsIdentityRefresh = false,
+  });
   factory FolderSummary.registered(IndexedRoot root) =>
       FolderSummary(root.id, root.displayName, 0, root.lastIndexedAt, null);
   final String id;
@@ -17,9 +18,16 @@ class FolderSummary {
   final int files;
   final DateTime? lastSuccess;
   final IndexOutcome? outcome;
+  final bool needsIdentityRefresh;
 
-  FolderSummary withOutcome(IndexOutcome value) =>
-      FolderSummary(id, name, files, lastSuccess, value);
+  FolderSummary withOutcome(IndexOutcome value) => FolderSummary(
+    id,
+    name,
+    files,
+    lastSuccess,
+    value,
+    needsIdentityRefresh: needsIdentityRefresh,
+  );
 
   String? get warning => switch (outcome) {
     IndexOutcome.unauthorized => 'Access lost or folder unavailable',

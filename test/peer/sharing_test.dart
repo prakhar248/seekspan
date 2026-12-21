@@ -412,6 +412,39 @@ void main() {
   Future<AccessDecision> retrieve(AuthenticatedPeer c, [String? id]) =>
       sharing.authorize(c, Capability.retrieveFile, rootId: id);
 
+  for (final withdraw in [false, true]) {
+    test(
+      'transfer rechecks during a short search probe, withdraw=$withdraw',
+      () async {
+        await pair(caller);
+        await save(parent, Grant.searchAndRetrieve);
+        await inside((c) async {
+          final grant = await retrieve(c, parent.id) as Allowed;
+          final entered = Completer<void>(), release = Completer<void>();
+          var probes = 0;
+          probe = (_, _) async {
+            if (++probes == 1) {
+              entered.complete();
+              await release.future;
+            }
+            return true;
+          };
+          final searchCheck = scope(c);
+          await entered.future;
+          final transferCheck = grant.revalidate();
+          try {
+            if (withdraw) await save(parent, Grant.none);
+          } finally {
+            release.complete();
+          }
+          await searchCheck;
+          expect(await transferCheck, !withdraw);
+          expect(probes, withdraw ? 1 : 2);
+        });
+      },
+    );
+  }
+
   test(
     'unknown and approved pending identities cannot mint a trusted request',
     () async {

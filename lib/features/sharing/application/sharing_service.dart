@@ -65,6 +65,23 @@ final class Allowed extends AccessDecision {
 
   Future<bool> revalidate() async {
     if (!current) return false;
+    // A transfer has already acquired the single outgoing slot. Give a
+    // short competing search or editor probe time to finish without
+    // queueing new requests or ever borrowing its authorization result.
+    if (capability == Capability.retrieveFile) {
+      final pending = [
+        for (final slot in [_Slot.checking, _Slot.listing])
+          if (_owner._active[slot] case final op?) op.future,
+      ];
+      if (pending.isNotEmpty) {
+        try {
+          await Future.wait(pending).timeout(const Duration(milliseconds: 250));
+        } on TimeoutException {
+          return false;
+        }
+        if (!current) return false;
+      }
+    }
     final next = await _owner.authorize(
       _connection,
       capability,
@@ -78,7 +95,13 @@ final class Allowed extends AccessDecision {
   }
 }
 
-typedef FolderPolicy = ({String id, String label, Grant grant, bool available});
+typedef FolderPolicy = ({
+  String id,
+  String label,
+  DateTime? indexed,
+  Grant grant,
+  bool available,
+});
 typedef SharingPage = ({
   int revision,
   int total,
@@ -130,6 +153,7 @@ final class SharingService {
           folders.add((
             id: item.root.id,
             label: item.root.displayName,
+            indexed: item.root.lastIndexedAt,
             grant: item.grant,
             available: await _index.availableForSharing(item.root),
           ));

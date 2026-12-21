@@ -69,9 +69,13 @@ class _SharingScreenState extends State<SharingScreen> {
           content: Text(
             folder == null
                 ? 'Remove all folder permissions for ${widget.peer.displayName}? Pairing will stay active.'
-                : '${widget.peer.displayName} will be able to '
-                      '${retrieval ? 'read actual file contents' : 'search indexed names and metadata while networking is on'} '
-                      'in “${folder.label}” and its indexed subfolders.\n\n${folderReference(folder.id)}',
+                : 'Folder “\u2068${folder.label}\u2069”\n'
+                      '${folderReference(folder.id)}\n'
+                      'Last indexed ${localTimestamp(context, folder.indexed)}\n\n'
+                      'Check the folder ID in Index before sharing. '
+                      'This includes indexed subfolders.\n\n'
+                      'While networking is on, ${widget.peer.displayName} can '
+                      '${retrieval ? 'search names and read actual file contents' : 'search names and metadata without downloading files'}.',
           ),
           actions: [
             TextButton(

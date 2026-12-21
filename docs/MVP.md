@@ -32,3 +32,7 @@ Use generated fixtures and separate app identities to exercise both allowed and 
 - **Platforms** — Linux, macOS and iOS.
 
 Later milestones are outlined in the [Roadmap](ROADMAP.md).
+
+## Release evidence
+
+Use the [acceptance checklist](RELEASE_READINESS.md#manual-acceptance) with separate data and identities. Old Windows names remain searchable until refresh and afterward. An older row without NTFS evidence must have no retrieval offer until a complete scan. Confirm the folder ID, index time and permission in the editor. Exercise loss of Android read access separately from local sharing withdrawal. Measure application admission and verify retries without assuming that bytes in flight can be recalled.

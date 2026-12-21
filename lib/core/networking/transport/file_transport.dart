@@ -19,11 +19,21 @@ final class FileSender {
   Future<void> get stopped => _io.c._stop.future;
   void cancel() => _io.c.cancel();
 
-  Future<void> send(Uint8List bytes, bool Function() allowed) async {
+  Future<void> send(
+    Uint8List bytes,
+    bool Function() allowed, {
+    Future<void> Function()? refresh,
+  }) async {
     _started = true;
     var offset = 0;
     while (offset < bytes.length) {
       _check();
+      // Backpressure can outlast a permission sample. Never resume on the
+      // strength of an earlier check, even in the middle of a chunk.
+      if (!allowed() && refresh != null) {
+        await refresh();
+        _check();
+      }
       if (_io.readable || _io.ended || !allowed()) {
         throw TransportFailure.closed;
       }

@@ -21,6 +21,35 @@ import 'package:seekspan/features/transfers/data/transfer_storage.dart';
 
 import 'peer_lab.dart';
 
+// Real worker and TLS, controlled persisted-grant replies in place of JNI.
+class _GrantSource extends AndroidStorage {
+  _GrantSource(this.store, this.slow);
+  final WindowsStorage store;
+  final bool slow;
+  int checks = 0, reads = 0;
+  @override
+  Future<void> open(Map<String, Object?> row) => store.open(row);
+  @override
+  Future<void> interrupt() async {}
+  @override
+  Future<void> checkRead() async {
+    checks++;
+    if (reads > 0) throw FileFailure.unavailable;
+  }
+
+  @override
+  Future<Uint8List> read(int count) async {
+    reads++;
+    if (slow) await Future<void>.delayed(const Duration(milliseconds: 300));
+    return store.read(count);
+  }
+
+  @override
+  Future<Uint8List> digest() => store.digest();
+  @override
+  Future<void> close() => store.close();
+}
+
 class _Paused extends WindowsStorage {
   _Paused(super.paths, this.entered, this.release);
   final Completer<void> entered, release;
@@ -185,6 +214,24 @@ void main() {
         );
         expect(a.sessions.single.phase, TransferPhase.sent);
       });
+    }
+    for (final slow in [false, true]) {
+      test(
+        'persisted read loss bounds TLS admission, slow read=$slow',
+        () async {
+          final row = await prepare('loss.dat', 6 * transferChunk);
+          final file = _GrantSource(WindowsStorage([private.path]), slow);
+          source = () => file;
+          await b.download(row);
+          expect(file.checks, 2);
+          expect(
+            a.sessions.single.bytes,
+            lessThanOrEqualTo(slow ? 0 : 4 * transferChunk),
+          );
+          expect(b.sessions.single.phase, isNot(TransferPhase.completed));
+          expect(output.listSync(), isEmpty);
+        },
+      );
     }
     test('same metadata replacement and deletion are denied', () async {
       final row = await prepare('stale.txt', 32);

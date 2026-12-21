@@ -22,3 +22,7 @@ Seekspan supports local indexing, opt-in federated filename search and verified 
 5. **Release evidence.** Complete the two-device acceptance run, benchmark the targets and record limitations against the corresponding build.
 
 The local slice is implemented on Windows and Android. Only complete scans publish changes. See [local acceptance evidence](TESTING.md#production-local-ui). [Android grant recovery](ARCHITECTURE.md#android-permission-recovery) now reconciles interrupted registration and removal. Keep local SAF ownership independent of remote sharing grants.
+
+## Preparation gate
+
+Keep v0.1.0 scope frozen. Use the [release review](RELEASE_READINESS.md) to close outstanding acceptance evidence, hosted checks, notices, privacy text, support boundaries, packaging and signing. The [audit register](SECURITY_AUDIT.md) distinguishes corrected behavior from unverified cases. Historical milestone signoffs describe their original builds.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bounded Android read-grant sampling during retrieval. Revalidate stalled sends and wait briefly for a competing search check without reusing another request’s authority.
+- Explain older Windows index entries that require a refresh. Show the folder ID, last index time and capability together before granting access. Surface unconfirmed storage cleanup separately from publication.
+- Enforce the Pub lock in CI and pin the Gradle distribution checksum. Added [audit evidence](docs/SECURITY_AUDIT.md) and [release gates](docs/RELEASE_READINESS.md).
+
 ### Verified retrieval
 
 - Added explicit remote Download, live transfer status, cancellation, retry and verified local saves over the existing pinned connection. The source requires current search and retrieval grants. See [usage](README.md#download-a-verified-copy).

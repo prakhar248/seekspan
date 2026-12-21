@@ -42,6 +42,23 @@ class SafTransferTest {
         MatrixCursor(columns).use { assertTrue(runCatching { verifyDocument(it, "doc", expected) }.isFailure) }
     }
 
+    @Test fun lossDuringActiveLeaseDoesNotPreserveReadAuthority() {
+        var held = false
+        val manager = SafPermissionManager(context, { held }, { held = true }, { held = false },
+            preferenceName = "test-" + UUID.randomUUID())
+        manager.acquire(tree.toString(), READ or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION, "owner")
+        manager.leaseOwned(tree, "owner")
+        try {
+            assertTrue(manager.ownedRead(tree, "owner"))
+            held = false
+            assertFalse(manager.ownedRead(tree, "owner"))
+            assertTrue(runCatching { manager.leaseOwned(tree, "owner") }.isFailure)
+        } finally {
+            manager.endLease(tree)
+        }
+        assertEquals("absent", manager.release(tree.toString(), "owner"))
+    }
+
     @Test fun leasedReadNeedsBothPersistedPermissionAndOwner() {
         var held = false
         val manager = SafPermissionManager(context, { held }, { held = true }, { held = false },

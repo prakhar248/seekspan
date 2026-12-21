@@ -10,6 +10,8 @@ import 'package:seekspan/features/devices/data/peer_registry.dart';
 import 'package:seekspan/features/search/data/local_search_repository.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import 'package:seekspan/features/indexing/data/indexed_root_repository.dart';
+
 import 'memory_store.dart';
 
 void main() {
@@ -127,6 +129,9 @@ PRAGMA user_version=3;
       old.execute(createPeerTrust);
       old.execute(createSharing);
       old.userVersion = 5;
+      old.execute(
+        "UPDATE indexed_roots SET platform='windows',last_indexed_at=2",
+      );
       final peer = 'a' * 64;
       old.execute("INSERT INTO peer_trust VALUES(?,?,?,?,?,1,NULL)", [
         peer,
@@ -138,6 +143,11 @@ PRAGMA user_version=3;
       old.execute("INSERT INTO peer_root_grants VALUES(?,'r',1,1,1,1)", [peer]);
       old.close();
       final db = await open();
+      final summary = (await IndexedRootRepository(
+        db,
+      ).summaries()).single.summary;
+      expect(summary.needsIdentityRefresh, isTrue);
+      expect(summary.files, 1);
       expect(await db.select('SELECT id, object_evidence FROM files'), [
         {'id': 'f', 'object_evidence': null},
       ]);

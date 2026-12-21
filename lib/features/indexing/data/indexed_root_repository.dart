@@ -19,6 +19,9 @@ class IndexedRootRepository {
       '''
       SELECT r.*,
         (SELECT count(*) FROM files WHERE root_id = r.id) AS published,
+          r.platform = 'windows' AND EXISTS(
+            SELECT 1 FROM files WHERE root_id = r.id AND object_evidence IS NULL
+          ) AS missing_identity,
         (SELECT status FROM index_runs WHERE root_id = r.id
          ORDER BY rowid DESC LIMIT 1) AS latest
       FROM indexed_roots r WHERE ${onlyId == null ? 'r.id > ?' : 'r.id = ?'}
@@ -43,6 +46,7 @@ class IndexedRootRepository {
               row['published'] as int,
               root.lastIndexedAt,
               outcome,
+              needsIdentityRefresh: row['missing_identity'] == 1,
             ),
           );
         })

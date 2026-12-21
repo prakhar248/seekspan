@@ -55,6 +55,8 @@ final class TransferSession {
   int get bytes => _bytes;
   FileFailure? _error;
   FileFailure? get error => _error;
+  bool _cleanupUnconfirmed = false;
+  bool get cleanupUnconfirmed => _cleanupUnconfirmed;
   TransferPhase _phase = TransferPhase.connecting;
   TransferPhase get phase => _phase;
   bool _cancelled = false;
@@ -205,7 +207,8 @@ final class TransferCoordinator extends ChangeNotifier {
       try {
         await sink?.close();
       } catch (_) {
-        /* Never undo a committed save. */
+        // A close error does not undo a committed save.
+        s._cleanupUnconfirmed = true;
       }
       _incoming = null;
       s._done.complete();
@@ -284,20 +287,48 @@ final class TransferCoordinator extends ChangeNotifier {
       await file.open(row);
       final clock = Stopwatch()..start();
       var checked = Duration.zero;
+      final android = file is AndroidStorage ? file : null;
+      const readAge = Duration(milliseconds: 250);
+      const readBudget = 4 * transferChunk;
+      var readChecked = -readAge;
+      var remaining = 0;
+
+      Future<void> checkRead() async {
+        if (android == null) return;
+        if (!live()) throw FileFailure.interrupted;
+        // Count from submission so a delayed channel reply cannot make an
+        // old grant observation appear fresh.
+        readChecked = clock.elapsed;
+        await android.checkRead();
+        remaining = readBudget;
+      }
+
       Future<void> validate() async {
+        checked = clock.elapsed;
         if (!live() || !await access.revalidate() || !live()) {
           throw FileFailure.interrupted;
         }
-        checked = clock.elapsed;
+        await checkRead();
       }
 
       // A stalled writer cannot use an old successful probe after waking.
       bool admit() =>
-          live() && clock.elapsed - checked < const Duration(seconds: 2);
+          live() &&
+          clock.elapsed - checked < const Duration(seconds: 2) &&
+          (android == null || clock.elapsed - readChecked < readAge);
+
+      Future<void> refresh() async {
+        if (clock.elapsed - checked >= const Duration(seconds: 1)) {
+          await validate();
+        } else {
+          await checkRead();
+        }
+      }
+
       await validate();
       _set(s, TransferPhase.transferring);
       started = true;
-      await sender.send(fileHeader(s.id, size), admit);
+      await sender.send(fileHeader(s.id, size), admit, refresh: refresh);
       while (s.bytes < size) {
         if (!live()) throw FileFailure.interrupted;
         final n = (size - s.bytes).clamp(1, transferChunk);
@@ -305,15 +336,20 @@ final class TransferCoordinator extends ChangeNotifier {
         if (bytes.length != n) throw FileFailure.storage;
         if (clock.elapsed - checked >= const Duration(seconds: 1)) {
           await validate();
+        } else if (android != null && remaining < n) {
+          await checkRead();
         }
-        await sender.send(bytes, admit);
+        await sender.send(bytes, admit, refresh: refresh);
+        // Charge the entire chunk even if a partial write needed a fresh
+        // check. This may probe early, never late.
+        if (android != null) remaining -= n;
         _advance(s, n);
       }
       _set(s, TransferPhase.verifying);
       final digest = await file.digest();
       if (digest.length != 32) throw FileFailure.integrity;
       await validate();
-      await sender.send(digest, admit);
+      await sender.send(digest, admit, refresh: refresh);
       _set(s, TransferPhase.sent);
     } catch (e) {
       if (session != null) _failed(session, e);
@@ -322,7 +358,8 @@ final class TransferCoordinator extends ChangeNotifier {
       try {
         await source?.close();
       } catch (_) {
-        /* Best effort after native failure. */
+        session?._cleanupUnconfirmed = true;
+        if (!_closed) notifyListeners();
       }
       _preparing = false;
       _outgoing = null;
