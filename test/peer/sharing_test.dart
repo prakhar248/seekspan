@@ -412,6 +412,46 @@ void main() {
   Future<AccessDecision> retrieve(AuthenticatedPeer c, [String? id]) =>
       sharing.authorize(c, Capability.retrieveFile, rootId: id);
 
+  for (final stop in ['none', 'withdraw', 'timeout']) {
+    test('transfer meets back-to-back search checks, stop=$stop', () async {
+      await pair(caller);
+      await save(parent, Grant.searchAndRetrieve);
+      await inside((c) async {
+        final grant = await retrieve(c, parent.id) as Allowed;
+        final first = Completer<void>(), second = Completer<void>();
+        final release = Completer<void>(), finish = Completer<void>();
+        var probes = 0;
+        probe = (_, _) async {
+          switch (++probes) {
+            case 1:
+              first.complete();
+              await release.future;
+            case 2:
+              second.complete();
+              await finish.future;
+          }
+          return true;
+        };
+        // The search handler immediately revalidates before its scoped SQL.
+        final query = scope(c)
+            .then((access) => (access as Allowed).revalidate());
+        await first.future;
+        final transfer = grant.revalidate();
+        release.complete();
+        try {
+          await second.future.timeout(const Duration(seconds: 1));
+          if (stop == 'withdraw') await save(parent, Grant.none);
+          if (stop == 'timeout') expect(await transfer, isFalse);
+        } finally {
+          finish.complete();
+        }
+        expect(await query, stop != 'withdraw');
+        expect(await transfer, stop == 'none');
+        expect(probes, stop == 'none' ? 3 : 2);
+      });
+    });
+  }
+
   for (final withdraw in [false, true]) {
     test(
       'transfer rechecks during a short search probe, withdraw=$withdraw',

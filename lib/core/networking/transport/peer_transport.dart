@@ -142,8 +142,8 @@ final class PeerTransport {
   }
 
   void _check(_Connection c, PeerPin pin, InternetAddress address) {
-    if (c.cancelled ||
-        _closed ||
+    if (c.cancelled) throw c.stopReason!;
+    if (_closed ||
         !_certificate.bundle.validAt(DateTime.now()) ||
         !_policy.pinsFor(address).contains(pin)) {
       throw TransportFailure.authentication;
@@ -403,7 +403,9 @@ final class PeerTransport {
   // even in-flight handshakes whose remote leaf is not yet known.
   void invalidate() {
     for (final c in _active.toList()) {
-      c.cancel();
+      c.cancel(
+        _closed ? TransportFailure.closed : TransportFailure.authentication,
+      );
     }
   }
 

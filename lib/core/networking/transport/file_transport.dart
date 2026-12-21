@@ -16,6 +16,7 @@ final class FileSender {
   final _PeerIO _io;
   final void Function() _check;
   bool _started = false;
+  TransportFailure? get stopReason => _io.c.stopReason;
   Future<void> get stopped => _io.c._stop.future;
   void cancel() => _io.c.cancel();
 
@@ -34,9 +35,9 @@ final class FileSender {
         await refresh();
         _check();
       }
-      if (_io.readable || _io.ended || !allowed()) {
-        throw TransportFailure.closed;
-      }
+      if (_io.readable) throw TransportFailure.protocol;
+      if (_io.ended) throw TransportFailure.disconnected;
+      if (!allowed()) throw TransportFailure.authentication;
       final count = _io.socket.write(bytes, offset, bytes.length - offset);
       if (count > 0) {
         offset += count;
@@ -71,12 +72,18 @@ final class _PeerIO {
         } else {
           ended = true;
         }
-        if (sending && (readable || ended)) c.cancel();
+        if (sending && (readable || ended)) {
+          c.cancel(
+            readable
+                ? TransportFailure.protocol
+                : TransportFailure.disconnected,
+          );
+        }
         _wake();
       },
-      onError: (_) => c.cancel(),
+      onError: (_) => c.cancel(TransportFailure.disconnected),
       onDone: () {
-        if (sending) c.cancel();
+        if (sending) c.cancel(TransportFailure.disconnected);
         ended = true;
         _wake();
       },
@@ -108,7 +115,7 @@ final class _PeerIO {
 
   Future<Uint8List?> next(int limit) async {
     while (true) {
-      if (c.cancelled) throw TransportFailure.closed;
+      if (c.cancelled) throw c.stopReason!;
       if (ended && !readable) return null;
       if (readable) {
         readable = false;

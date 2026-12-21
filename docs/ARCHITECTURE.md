@@ -313,7 +313,7 @@ Windows selects a folder before requesting bytes. A dedicated isolate holds the 
 
 ### Transfer admission and cleanup
 
-One outgoing session can wait up to 250 ms for an already active search authorization or folder listing before rechecking. New requests retain the existing busy response. Waiting confers no privilege. The session rechecks the original generation, epoch and transport before requesting an independent live decision. If the slot stays busy or a check fails, stop sending.
+An outgoing transfer can wait up to 250 ms total for competing authorizations or folder listings during each revalidation. Check both slots again on each wake without restarting the timer. New requests retain the existing busy response. Waiting confers no privilege. The session rechecks the original generation, epoch and transport before requesting an independent live decision. If the slot stays busy or a check fails, stop sending.
 
 After open, the sender repeats full authorization before completion and at the first chunk boundary after one second. Two seconds is the maximum full-probe age at submission. Android also calls checkRead on the active source session. The Kotlin worker checks its lease, cancellation, exact persisted tree read and owner claim. It avoids a new provider query for every chunk. Each sample permits at most four 64 KiB chunks and expires after 250 ms measured from submission. A short write can require a fresh probe before resuming. Charge the entire chunk to the newest sample. Recheck the live synchronous policy in the write turn.
 

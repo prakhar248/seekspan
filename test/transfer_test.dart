@@ -8,6 +8,7 @@ import 'package:pointycastle/digests/sha256.dart';
 import 'package:seekspan/core/networking/protocol/diagnostic_http.dart';
 import 'package:seekspan/core/networking/protocol/retrieval.dart';
 import 'package:seekspan/core/networking/protocol/search_message.dart';
+import 'package:seekspan/core/networking/transport/diagnostic_transport.dart';
 import 'package:seekspan/features/search/application/federated_search_coordinator.dart';
 import 'package:seekspan/features/transfers/application/transfer_coordinator.dart';
 import 'package:seekspan/features/transfers/data/transfer_storage.dart';
@@ -150,6 +151,54 @@ void main() {
     }
     expect(sink.commits, 1);
   });
+  test('transport causes survive local cleanup without publishing', () async {
+    for (final entry in {
+      TransportFailure.timeout: TransferFailure.timeout,
+      TransportFailure.disconnected: TransferFailure.disconnected,
+      TransportFailure.closed: TransferFailure.shutdown,
+      TransportFailure.authentication: TransferFailure.authorizationCheck,
+      TransportFailure.protocol: TransferFailure.protocol,
+    }.entries) {
+      final controller = TransferCoordinator(() => sink, (_, _, _, _, _) async {
+        throw entry.key;
+      });
+      await controller.download(row);
+      expect(controller.sessions.single.failure, entry.value);
+      expect(controller.busy, isFalse);
+      await controller.close();
+    }
+    expect(sink.commits, 0);
+    expect(sink.closes, 5);
+  });
+  test(
+    'shutdown during download prevents publication and waits for cleanup',
+    () async {
+      final entered = Completer<void>();
+      var cancelled = false;
+      final controller = TransferCoordinator(() => sink, (
+        _,
+        id,
+        _,
+        token,
+        receiver,
+      ) async {
+        await receiver.add(fileHeader(id, bytes.length));
+        await receiver.add(bytes);
+        entered.complete();
+        await Future<void>.delayed(Duration.zero);
+        cancelled = token.cancelled;
+        await receiver.add(digest);
+      });
+      final op = controller.download(row);
+      await entered.future;
+      await controller.close();
+      await op;
+      expect(cancelled, isTrue);
+      expect(controller.sessions.single.failure, TransferFailure.shutdown);
+      expect(sink.commits, 0);
+      expect(sink.closes, 1);
+    },
+  );
   test('unsafe path components and reserved names', () {
     for (final name in [
       '..',
@@ -217,6 +266,13 @@ void main() {
             ? TransferPhase.cancelled
             : TransferPhase.failed,
       );
+      expect(transfers.sessions.first.failure, switch (mode) {
+        'space' || 'write' => TransferFailure.destinationWrite,
+        'save' => TransferFailure.publication,
+        'checksum' => TransferFailure.integrity,
+        'picker' || 'cancel' => null,
+        _ => TransferFailure.protocol,
+      });
       expect(sink.maxChunk, lessThanOrEqualTo(transferChunk));
     });
   }

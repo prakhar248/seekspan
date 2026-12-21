@@ -141,16 +141,28 @@ PRAGMA user_version=3;
         requestId(),
       ]);
       old.execute("INSERT INTO peer_root_grants VALUES(?,'r',1,1,1,1)", [peer]);
+      final trust = Map<String, Object?>.of(
+        old.select('SELECT * FROM peer_trust').single,
+      );
+      final metadata = Map<String, Object?>.of(
+        old.select('SELECT * FROM files').single,
+      );
       old.close();
       final db = await open();
+      expect(await db.select('SELECT * FROM peer_trust'), [trust]);
+      expect(await db.select('SELECT * FROM files'), [
+        {...metadata, 'object_evidence': null},
+      ]);
+      final hit = (await LocalSearchRepository(db).search('preserved'))
+          .results
+          .single;
+      expect(hit.fileId, 'f');
+      expect(hit.canRetrieve, isFalse);
       final summary = (await IndexedRootRepository(
         db,
       ).summaries()).single.summary;
       expect(summary.needsIdentityRefresh, isTrue);
       expect(summary.files, 1);
-      expect(await db.select('SELECT id, object_evidence FROM files'), [
-        {'id': 'f', 'object_evidence': null},
-      ]);
       expect(
         (await db.select('SELECT revision FROM sharing_state'))
             .single['revision'],

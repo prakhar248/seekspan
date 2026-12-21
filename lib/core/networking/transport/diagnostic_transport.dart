@@ -217,10 +217,11 @@ class _Connection {
   final done = Completer<void>();
   final _stop = Completer<void>();
   bool get cancelled => _stop.isCompleted;
+  TransportFailure? stopReason;
   Timer? _idle;
   void arm(Duration limit) {
     _idle?.cancel();
-    _idle = Timer(limit, cancel);
+    _idle = Timer(limit, () => cancel(TransportFailure.timeout));
   }
 
   Future<RawSecureSocket> authenticate(
@@ -274,13 +275,19 @@ class _Connection {
     raw = socket;
   }
 
-  Future<T> bound<T>(Future<T> operation, Duration deadline) => Future.any([
-    operation,
-    _stop.future.then<T>((_) => throw TransportFailure.closed),
-  ]).timeout(deadline, onTimeout: () => throw TransportFailure.timeout);
+  Future<T> bound<T>(Future<T> operation, Duration deadline) =>
+      Future.any([operation, _stop.future.then<T>((_) => throw stopReason!)])
+          .timeout(
+            deadline,
+            onTimeout: () {
+              cancel(TransportFailure.timeout);
+              throw TransportFailure.timeout;
+            },
+          );
 
-  void cancel() {
+  void cancel([TransportFailure reason = TransportFailure.closed]) {
     if (cancelled) return;
+    stopReason = reason;
     _idle?.cancel();
     _stop.complete();
     if (raw == null) task?.cancel();

@@ -681,6 +681,14 @@ void main() {
     await waiting;
     expect(controller.enabled, isFalse);
     expect(link.closes, 1);
+    for (var cycle = 2; cycle <= 5; cycle++) {
+      await controller.enable(a.endpoint);
+      expect(controller.enabled, isTrue);
+      await Future.wait([controller.disable(), controller.disable()]);
+      expect(controller.enabled, isFalse);
+      expect(link.opens, cycle);
+      expect(link.closes, cycle);
+    }
     final rebound = await ServerSocket.bind(
       a.endpoint.address,
       a.endpoint.port,
