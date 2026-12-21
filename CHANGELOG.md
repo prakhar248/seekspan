@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added offline privacy, version, repository and license information in Settings. Clarified first use, networking, download destinations, cancellation, progress and retry. Standardized the displayed name as Seekspan.
+- Added the [internal packaging procedure](docs/INTERNAL_RELEASE.md), portable ZIP instructions, Android checks, SHA-256 sums and a review-only [icon proposal](docs/brand/seekspan-proposal.svg). Version and production icons are unchanged.
+
 - Fixed a transfer interruption when search takes the authorization slot again before a waiting send resumes. All waits share the original 250 ms limit and the sender still needs its own fresh check.
 - Retain local transfer failure categories, peak operation times and progress gaps. Added regressions for contention, withdrawal, shutdown, cleanup, migration and repeated LAN cycles.
 - Extended CI formatting to tool scripts. Added [dependency notices](THIRD_PARTY_NOTICES.md), [supplemental license texts](THIRD_PARTY_LICENSES.txt) and [physical load measurements](docs/TESTING.md#release-closure).

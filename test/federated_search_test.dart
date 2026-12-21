@@ -316,6 +316,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Download'), findsOneWidget);
+    expect(find.textContaining('Android picker'), findsOneWidget);
     expect(find.textContaining('Search only'), findsOneWidget);
     await t.tap(find.text('Download'));
     expect(opened, isTrue);

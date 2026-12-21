@@ -2,7 +2,11 @@
 
 **21 December 2026 — proceed with internal preparation only. Hold candidate sign-off and public distribution.** The follow-up on fix/release-readiness started at clean 3d46d3786ba3ef7dadf952298c76ac3d6c769b8b, merge #16. The [finding register](SECURITY_AUDIT.md#findings-register) separates the corrected search race from the still unexplained physical interruption. See the [new trials](TESTING.md#release-closure) and the [prior external permission experiment](SECURITY_AUDIT.md#android-grant-loss).
 
-## Current validation
+## Milestone 15.2
+
+The clean starting revision was merge #17 at 4764ae1 on the new local branch chore/release-preparation. The [internal package guide](INTERNAL_RELEASE.md) covers the proposed version map, branding, prerequisites, validation and distribution choices. [Current checks](TESTING.md#internal-release-preparation) passed locally with 433 Flutter tests, two skips and 36 Android instrumentation tests. There is an unsigned Windows ZIP and a development-signed ARM64 APK for isolated evaluation. Neither is a candidate for public distribution. All outstanding gates below remain open.
+
+## Previous reliability milestone
 
 On Flutter 3.50.2 and Dart 3.14.2, locked resolution, formatting and analysis passed. The Windows suite passed 431 with two skips, including 253 peer passes. The isolated Android instrumentation suite passed 36. Both normal release configurations built at 1.0.0+1. See [local checks and artifact hashes](TESTING.md#local-checks-and-artifacts).
 
@@ -19,8 +23,8 @@ The [physical measurements](TESTING.md#physical-measurements) include every reco
 | Interruption and upgrade | Unverified | Injected capacity and publication failures, native missing provider and synthetic v5 migration are covered. Forced Windows exit during staging left no file. Check provider crash during public save, interrupted rename, live backup restore and installed upgrade on actual candidates. |
 | Network and UI | Unverified | See [measurements](TESTING.md#release-closure) and the operator checklist below. Driver activity cannot sign off an uninstrumented UI. |
 | Notices and privacy | Open release blocker | [Inventory](../THIRD_PARTY_NOTICES.md) and [supplement](../THIRD_PARTY_LICENSES.txt) prepared. Confirm font and embedded terms, recipient access to notices and disclosures on final artifacts. |
-| Current hosted build | Unverified | The merged revision passed. A successful fresh job for these uncommitted changes is still required. |
-| SS-08 signing and packaging | Open release blocker | Android release still uses Android Debug. Windows is an unsigned runner directory. Decisions, installation testing and production provenance are outstanding. |
+| Current hosted build | Unverified | The historical job below covers merge #16. A successful fresh job for the final revision is still required. |
+| SS-08 signing and packaging | Open release blocker | Android release still uses Android Debug. Windows ZIP is unsigned. Decisions, installation testing and production provenance are outstanding. |
 | Platform range | Unverified | Windows 11 x64 local NTFS and OnePlus Nord 4 Android 16 ARM64 are the evaluation pair. Test older supported devices and restrictions before broadening claims. |
 
 ## Hosted CI
@@ -29,7 +33,7 @@ Inspected [run 50776951800](https://github.com/prakhar248/seekspan/actions/runs/
 
 The workflow grants contents read, disables persisted checkout credentials and pins checkout and flutter-action by full SHA. It enforces the Pub lock, uses --no-pub for analysis and tests, and now formats lib, test and tool. The default test discovery includes test/peer. Physical and benchmark tools remain opt-in. A clean runner needs network access to fetch the pinned SDK, Pub archives and SQLite hook asset, plus working native build tools. The locked hook checks the selected native digest. Action internals, OS image drift, cold bootstrap and full Gradle dependency verification remain separate concerns. No Android or Windows build runs on this Ubuntu job.
 
-After approving the diff and authorizing a commit and push, publish fix/release-readiness to the origin, then open a PR targeting main or choose **Actions → CI → Run workflow → fix/release-readiness → Run workflow**. A branch push alone does not match the push filter. Check the exact head SHA, job steps, native asset resolution, results and skips. Archive the run URL and inspect failures before signing off. No remote write or trigger was performed here.
+After approving the diff and authorizing a commit and push, publish chore/release-preparation to the origin, then open a PR targeting main or choose **Actions → CI → Run workflow → chore/release-preparation → Run workflow**. A branch push alone does not match the push filter. Check the exact head SHA, job steps, native asset resolution, results and skips. Archive the run URL and inspect failures before signing off. No remote write or trigger was performed here.
 
 ## Internal release preparation
 

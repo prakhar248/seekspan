@@ -98,7 +98,7 @@ class IndexScreen extends StatelessWidget {
                     const EmptyState(
                       icon: Icons.folder_open_outlined,
                       title: 'No indexed folders',
-                      description: 'Add a folder to search its filenames on this device. File contents stay untouched.',
+                      description: 'Choose a local folder and allow read access. Seekspan indexes filenames in its subfolders too. New folders start private.',
                     )
                   else if (folders.isNotEmpty) ...[
                     const SizedBox(height: 16),

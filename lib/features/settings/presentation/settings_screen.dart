@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/widgets/feature_page.dart';
 
+// Checked against pubspec.yaml in the release metadata test.
+const seekspanVersion = '1.0.0+1';
+
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
     super.key,
@@ -17,7 +20,7 @@ class SettingsScreen extends StatelessWidget {
     final theme = Theme.of(context);
     return FeaturePage(
       title: 'Settings',
-      description: 'Choose how Seekspan looks on this device.',
+      description: 'Choose an appearance for this session.',
       children: [
         Semantics(
           header: true,
@@ -43,11 +46,76 @@ class SettingsScreen extends StatelessWidget {
           child: Text('About Seekspan', style: theme.textTheme.titleMedium),
         ),
         const SizedBox(height: 8),
-        const Text(
-          'Seekspan is a file search utility in early development for Windows '
-          'and Android. Search locally or download verified copies from paired devices on your private network.',
+        const Text('Seekspan $seekspanVersion'),
+        const Text('Windows x64 · Android ARM64'),
+        const Text('Android file transfers require Android 10 or later.'),
+        const SizedBox(height: 12),
+        const SelectionArea(
+          child: Text('https://github.com/prakhar248/seekspan'),
+        ),
+        const SizedBox(height: 12),
+        const _Document('Privacy and sharing', 'docs/PRIVACY.txt'),
+        const _Document('Third-party notices', 'THIRD_PARTY_NOTICES.md'),
+        const _Document('License texts', 'THIRD_PARTY_LICENSES.txt'),
+        ListTile(
+          title: const Text('Flutter and package licenses'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => showLicensePage(
+            context: context,
+            applicationName: 'Seekspan',
+            applicationVersion: seekspanVersion,
+          ),
         ),
       ],
     );
   }
+}
+
+class _Document extends StatelessWidget {
+  const _Document(this.title, this.asset);
+
+  final String title;
+  final String asset;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    title: Text(title),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () {
+      final text = DefaultAssetBundle.of(context).loadString(asset);
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (context) => Scaffold(
+            appBar: AppBar(title: Text(title)),
+            body: SafeArea(
+              child: FutureBuilder<String>(
+                future: text,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return const Center(
+                      child: Text(
+                        'This document could not be opened. Check the installed files.',
+                      ),
+                    );
+                  }
+                  if (!snapshot.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  return Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
+                        child: SelectableText(snapshot.requireData),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }

@@ -1,5 +1,34 @@
 # Testing and benchmarks
 
+## Internal release preparation
+
+Milestone 15.2, 21–22 December 2026. The checkout was clean at 62c561111a88e794c52a315c34d697151816cd96 on fix/release-readiness. The expected preparation branch was absent. Fetched main and verified merge #17 at 4764ae1c2be184398a9513f3c0048987de003b9b had the same tree before creating chore/release-preparation locally. Results refer to the uncommitted changes on that base. No candidate tags, hosted run or publication. See the [package guide](INTERNAL_RELEASE.md).
+
+| Local check | Result |
+| --- | --- |
+| Flutter 3.50.2, Dart 3.14.2 | Locked Pub resolution, repository-wide format verification (119 files) and flutter analyze passed. Lock unchanged. |
+| UI | 37 focused tests passed after fixing a merged progress label and extra Settings scroll region. The initial failed assertion left a suspended test worker that was stopped. Offline document contents, version consistency, F3 route isolation, picker guidance, cancellation and progress are covered. |
+| Full Windows suite | flutter test -j 2 -r expanded passed 433 with two skips. The alternate platform adapter and a privilege-dependent symlink case did not run. |
+| Android instrumentation | 36 passed on the attached OnePlus in isolated debug and test packages. Verified both IDs and instrumentation target before install. Removed both packages afterward. Installed Seekspan stayed in place. The native run preceded the last Dart layout refinements. |
+| Windows | flutter build windows --release --no-pub passed. Unsigned 1.0.0+1 runner. The display title changed while storage names were preserved. |
+| Android | ARM64 Gradle split with the [documented flags](../tool/build_internal.ps1) passed. An initial extra Gradle inventory task failed on ambiguous JNI artifact variants. Repeated with the resolved component graph and verified the APK with aapt, aapt2 and apksigner. |
+| Packaging | Three Python negative tests passed. The first packaging check rejected the earlier Windows output before the build finished. Two later runs over the completed builds produced identical SHA-256 values. The PowerShell wrapper was syntax-checked. The individual build and packaging steps ran locally. A clean, end-to-end wrapper run is pending. |
+
+### Internal artifact inventory
+
+Outputs in the ignored build/internal152 directory include SHA256SUMS.txt. Hashes identify this local build only.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Seekspan-1.0.0+1-internal-windows-x64.zip | 13,679,190 | bb987c783c080a39310b965c2a28e5f68501d6ae25b987896e1294bfddb43f68 |
+| Seekspan-1.0.0+1-internal-android-arm64.apk | 22,611,799 | fbe0c6405c1d2232c36dbba44d6b7c8776dc9b49108d11baccafe1ced4faf2dd |
+
+- APK com.seekspan.seekspan, Seekspan, MainActivity, 1.0.0 code 1, min 24, compile/target 36. Only arm64-v8a. One Android Debug v2 signer with certificate SHA-256 43bc9615e96f53c279b6c9b5a7e7c4a5f8097af1511e1835b4452858e2adca8c. The packager checked all four permissions, optional camera, six native libraries and six exclusions in each of three backup sections.
+- Compared 23 ZIP entries and 360 APK entries with the packaging rules. No unexpected runtime assets, test packages, database files, exposed key markers or Windows native asset build paths were found in the checks. The Kotlin DebugProbesKt.bin resource matched kotlinx-coroutines-core-jvm 1.8.1. These checks do not guarantee arbitrary binaries are clean.
+- Complete Flutter notices decompressed to the same 1,387,984 bytes. Matched all 62 hosted license texts after whitespace normalization and 60 external Android modules by coordinate and version. The remaining graph nodes were the app and two local JNI projects. SQLite binaries identified 3.54.1. Both CameraX ARM64 JNI files matched camera-core 1.5.3. Checked packaged privacy and notice files byte for byte. See the [inventory](../THIRD_PARTY_NOTICES.md) for unresolved font, embedded and distribution terms.
+- Extracted the ZIP to a separate directory with spaces. The ordinary runner would open existing operator storage. Linked the same production object files with distinct CompanyName and ProductName resources for an isolated startup alongside the unchanged packaged data. Started from a different working directory with a system-only PATH. Confirmed the Seekspan window title, loaded Flutter and SQLite from the extracted folder and MSVC from System32. Neither JVM nor dartjni loaded at startup. The isolated process exited after a window close request. Its new database passed integrity check at schema 6 with zero files and peers. The test launcher is outside the ZIP. This validates the packaged runtime under isolation. Repeat with the exact archived EXE in a fresh account before sign-off.
+- No new manual UI sign-off, real installed upgrade, Settings permission recovery, backup restore, sustained reliability closure or production signing. [Open gates](RELEASE_READINESS.md) remain in force.
+
 ## Release closure
 
 21 December 2026, clean start 3d46d3786ba3ef7dadf952298c76ac3d6c769b8b on fix/release-readiness. See [decision and operator checks](RELEASE_READINESS.md) and [failure analysis](SECURITY_AUDIT.md#release-closure-on-21-december-2026). The hardening audit and all earlier measurements below are historical. The original 288 MiB event has no sufficiently detailed trace to attribute it to the race found here.

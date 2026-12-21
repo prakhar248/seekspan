@@ -359,6 +359,16 @@ class SearchScreenState extends State<SearchScreen> {
           const SizedBox(height: 16),
         ],
         if (search.visibleCount > 0) ...[
+          if (search.remote && widget.transfers != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                theme.platform == TargetPlatform.android
+                    ? 'Downloads · After verification, check the folder in the Android picker before saving. The picker turns networking off.'
+                    : 'Downloads · Choose a local NTFS folder before transfer. Existing files are kept.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
           if (wide)
             DefaultTextStyle(
               style: theme.textTheme.labelMedium!.copyWith(
@@ -427,7 +437,7 @@ class SearchScreenState extends State<SearchScreen> {
           const EmptyState(
             icon: Icons.create_new_folder_outlined,
             title: 'No files indexed yet',
-            description: 'Choose a folder in Index to start searching filenames on this device.',
+            description: 'Add a folder in Index to search filenames offline. Pair devices later to search shared folders.',
           ),
           const SizedBox(height: 16),
           Center(
