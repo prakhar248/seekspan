@@ -42,7 +42,10 @@ void main() {
       await dir.delete(recursive: true);
     });
   });
-  Future<void> show(WidgetTester tester) async {
+  Future<void> show(
+    WidgetTester tester, {
+    List<LocalNetwork> networks = const [],
+  }) async {
     await tester.binding.setSurfaceSize(const Size(360, 760));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -53,6 +56,7 @@ void main() {
             data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
             child: DevicesScreen(
               controller: devices,
+              networks: () async => networks,
               loadIdentity: identity.initialize,
             ),
           ),
@@ -80,6 +84,45 @@ void main() {
     });
   }
 
+  for (final count in [0, 1, 2]) {
+    testWidgets('network consent with $count eligible connections', (t) async {
+      await t.runAsync(devices.initialize);
+      await show(
+        t,
+        networks: [
+          if (count > 0)
+            (name: 'Wi-Fi', endpoint: LanEndpoint.parse('192.168.1.2:47281')),
+          if (count > 1)
+            (
+              name: 'Ethernet',
+              endpoint: LanEndpoint.parse('192.168.2.2:47281'),
+            ),
+        ],
+      );
+      expect(find.text('Show fingerprint'), findsNothing);
+      await press(t, 'Connect a device');
+      if (count == 0) {
+        expect(find.textContaining('No supported network'), findsOneWidget);
+      } else {
+        expect(
+          find.text('Turn on'),
+          count == 1 ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.textContaining('Turn on for'),
+          findsNWidgets(count == 1 ? 0 : 2),
+        );
+        expect(find.textContaining('192.168.'), findsNothing);
+        await press(t, 'Cancel');
+      }
+      expect(devices.enabled, isFalse);
+      expect(devices.publicIdentity, isNull);
+      expect(find.byType(QrScanner), findsNothing);
+      await press(t, 'Advanced settings');
+      expect(find.text('Show fingerprint'), findsOneWidget);
+    });
+  }
+
   testWidgets('QR onboarding leaves networking and camera off until selected', (
     tester,
   ) async {
@@ -87,7 +130,7 @@ void main() {
     try {
       await tester.runAsync(devices.initialize);
       await show(tester);
-      expect(find.text('Pair a device'), findsOneWidget);
+      expect(find.text('Connect a device'), findsOneWidget);
       expect(find.byType(PairingCode), findsNothing);
       expect(devices.enabled, isFalse);
       expect(devices.qr.active, isFalse);
@@ -113,7 +156,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Expires in 02:13'), findsOneWidget);
-      expect(find.text('Authenticated peer · Nord 4'), findsOneWidget);
+      expect(find.text('Pairing request · Nord 4'), findsOneWidget);
       expect(find.text(groupedFingerprint(other.bundle.id)), findsOneWidget);
       expect(
         find.text(groupedFingerprint(devices.publicIdentity!.id)),
@@ -152,7 +195,7 @@ void main() {
       );
       expect(answer, PairAction.committed);
       await tester.pumpAndSettle();
-      expect(find.textContaining('Paired locally.'), findsOneWidget);
+      expect(find.textContaining('Paired on this device'), findsOneWidget);
       expect(find.text('Done'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
@@ -220,7 +263,7 @@ void main() {
       await enable(tester);
       await show(tester);
       expect(requests, 0);
-      await press(tester, 'Scan QR code');
+      await press(tester, 'Connect a device');
       expect(requests, 1);
       expect(find.textContaining(entry.value), findsOneWidget);
       expect(find.byType(AndroidView), findsNothing);
@@ -312,11 +355,11 @@ void main() {
       });
       await show(tester);
       expect(find.textContaining('Offline · Networking off'), findsOneWidget);
-      await press(tester, 'Revoke');
+      await press(tester, 'Remove device');
       await press(tester, 'Keep device');
       expect(devices.policy.peers, hasLength(1));
-      await press(tester, 'Revoke');
-      await press(tester, 'Revoke device');
+      await press(tester, 'Remove device');
+      await press(tester, 'Remove');
       // Queue behind the real write and then flush the widget test zone.
       final remaining = await tester.runAsync(
         () => db.select(

@@ -4,19 +4,103 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:seekspan/app/app.dart';
+import 'package:seekspan/app/services/introduction_preference.dart';
 import 'package:seekspan/features/settings/presentation/settings_screen.dart';
 
 import 'support/ui_fixture.dart';
 
 const _emptyStates = {
-  'Search': 'No files indexed yet',
+  'Search': 'Find your files',
   'Devices': 'No paired devices',
-  'Index': 'No indexed folders',
+  'My folders': 'No folders yet',
   'Transfers': 'No transfers yet',
   'Settings': 'Appearance',
 };
 
+class _MemoryIntro extends IntroductionPreference {
+  bool saved = false;
+  @override
+  Future<bool> complete() async => saved = true;
+}
+
 void main() {
+  test('intro completion survives a fresh preference instance', () async {
+    final dir = await Directory.systemTemp.createTemp('seekspan-intro-');
+    addTearDown(() => dir.delete(recursive: true));
+    IntroductionPreference open() =>
+        IntroductionPreference(directory: () async => dir);
+    expect(await open().completed(), isFalse);
+    expect(await open().complete(), isTrue);
+    expect(await open().completed(), isTrue);
+  });
+
+  for (final skip in [true, false]) {
+    testWidgets(
+      'first launch, skip=$skip, Settings replay and local navigation',
+      (t) async {
+        await t.binding.setSurfaceSize(
+          skip ? const Size(320, 480) : const Size(1040, 600),
+        );
+        addTearDown(() => t.binding.setSurfaceSize(null));
+        if (skip) {
+          t.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+        }
+        final intro = _MemoryIntro();
+        var picked = false;
+        final services = uiFixture(
+          pick: () async {
+            picked = true;
+            return null;
+          },
+        )..pendingIntroduction = intro;
+        await t.pumpWidget(SeekspanApp(initialize: () async => services));
+        await t.pumpAndSettle();
+        Future<void> press(String label) async {
+          final button = find.text(label);
+          await t.ensureVisible(button);
+          await t.pumpAndSettle();
+          await t.tap(button);
+          await t.pumpAndSettle();
+        }
+
+        expect(find.byType(TextField), findsNothing);
+        expect(intro.saved, isFalse);
+        if (skip) {
+          await press('Skip');
+        } else {
+          await press('Next');
+          await press('Back');
+          for (var i = 0; i < 3; i++) {
+            await press('Next');
+          }
+          await press('Add your first folder');
+        }
+        expect(intro.saved, isTrue);
+        expect(services.pendingIntroduction, isNull);
+        if (skip) {
+          expect(find.text('This device'), findsOneWidget);
+          expect(picked, isFalse);
+          expect(find.text('Extension'), findsNothing);
+          await t.scrollUntilVisible(
+            find.text('Add a folder'),
+            180,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await t.pumpAndSettle();
+          await press('Add a folder');
+        }
+        expect(find.text('Add folder'), findsOneWidget);
+        expect(picked, isTrue);
+        await _openDestination(t, 'Settings');
+        await press('Show introduction');
+        await press('Close');
+        expect(find.text('Appearance'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+
   test('About version matches the locked product metadata', () {
     expect(
       File('pubspec.yaml').readAsLinesSync(),
@@ -63,14 +147,14 @@ void main() {
     final input = find.widgetWithText(TextField, 'File name');
     expect(input, findsOneWidget);
     expect(find.text('This device'), findsOneWidget);
-    expect(find.text('No files indexed yet'), findsOneWidget);
+    expect(find.text('Find your files'), findsOneWidget);
     await tester.enterText(input, 'notes.pdf');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
 
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('notes.pdf'), findsOneWidget);
-    expect(find.text('No files indexed yet'), findsOneWidget);
+    expect(find.text('Find your files'), findsOneWidget);
   });
 
   testWidgets('Desktop rail opens every destination', (tester) async {

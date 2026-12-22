@@ -121,7 +121,7 @@ void main() {
         ),
       ),
     );
-    await tap(t, 'Folder sharing');
+    await tap(t, 'Manage shared folders');
     expect(find.text(peer.displayName), findsOneWidget);
     expect(find.textContaining('sensitive-locator'), findsNothing);
     expect(find.textContaining('Networking off'), findsOneWidget);
@@ -134,7 +134,7 @@ void main() {
 
   testWidgets('empty local index offers guidance without grants', (t) async {
     await show(t, empty: true);
-    expect(find.textContaining('Add a folder in Index'), findsOneWidget);
+    expect(find.textContaining('Add a folder in My folders'), findsOneWidget);
     expect(values(t), isEmpty);
     await t.pumpWidget(const SizedBox());
   });
@@ -160,12 +160,12 @@ void main() {
       expect(inRow(), isTrue);
       await t.sendKeyEvent(LogicalKeyboardKey.space);
       await t.pumpAndSettle();
-      expect(find.text('Allow metadata search?'), findsOneWidget);
+      expect(find.text('Allow searches?'), findsOneWidget);
       final dialog = find.byType(AlertDialog);
       for (final detail in [
         'Reports',
         'Folder ID',
-        'Last indexed',
+        'Last scanned',
         'without downloading files',
       ]) {
         expect(
@@ -195,25 +195,30 @@ void main() {
               .onChanged,
           isNull,
         );
-        await tap(t, 'Search metadata');
+        await tap(t, 'Allow searches');
         await tap(t, 'Allow search');
         expect(values(t), [true, false]);
         expect(find.textContaining('Permissions saved'), findsOneWidget);
-        await tap(t, 'Retrieve files');
+        await tap(t, 'Allow downloads');
         expect(
           find.textContaining('read actual file contents'),
           findsOneWidget,
         );
         await tap(t, 'Cancel');
         expect(values(t), [true, false]);
-        await tap(t, 'Retrieve files');
-        await tap(t, 'Allow retrieval');
+        await tap(t, 'Allow downloads');
+        await tap(t, 'Allow download');
+        expect(values(t), [true, true]);
+        await tap(t, 'Allow downloads');
+        expect(values(t), [true, false]);
+        await tap(t, 'Allow downloads');
+        await tap(t, 'Allow download');
         expect(values(t), [true, true]);
         available = false;
         await t.tap(find.byTooltip('Refresh permissions'));
         await flush(t);
         expect(find.textContaining('Unavailable'), findsOneWidget);
-        await tap(t, 'Search metadata');
+        await tap(t, 'Allow searches');
         expect(values(t), [false, false]);
         expect(
           await t.runAsync(() => db.select('SELECT * FROM peer_root_grants')),
@@ -233,7 +238,7 @@ void main() {
         'CREATE TRIGGER ignore_save BEFORE INSERT ON peer_root_grants BEGIN SELECT RAISE(IGNORE); END',
       ),
     );
-    await tap(t, 'Search metadata');
+    await tap(t, 'Allow searches');
     await tap(t, 'Allow search');
     expect(find.textContaining('Change unconfirmed'), findsOneWidget);
     expect(values(t), [false, false]);

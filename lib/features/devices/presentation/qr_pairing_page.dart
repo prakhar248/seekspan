@@ -37,7 +37,7 @@ class _QrPairingPageState extends State<QrPairingPage> {
         },
         child: Scaffold(
           appBar: AppBar(
-            title: Text(widget.host ? 'Pair a device' : 'Scan QR code'),
+            title: Text(widget.host ? 'Connect your phone' : 'Scan QR code'),
           ),
           body: SafeArea(
             child: SingleChildScrollView(
@@ -50,14 +50,24 @@ class _QrPairingPageState extends State<QrPairingPage> {
                     children: [
                       if (!enabled)
                         const Text(
-                          'Local networking is off. Return to Devices and select your private address again.',
+                          'Nearby connections are off. Return to Devices to start again.',
                         )
                       else ...[
-                        Text(
-                          'Local network · ${_address(d.local!)}',
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        const SizedBox(height: 8),
+                        if (!paired) ...[
+                          Text(
+                            a == null
+                                ? '1  ·  Scan the code'
+                                : a.state == PairState.verifying
+                                ? '2  ·  Compare both screens'
+                                : '3  ·  Finish pairing',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        if (fresh)
+                          const Text(
+                            'On your PC, open Devices and select Connect a device. Scan only your own PC on the same private Wi-Fi.',
+                          ),
                         if (qr.remaining case final left?)
                           Text(
                             _time(left),
@@ -78,11 +88,11 @@ class _QrPairingPageState extends State<QrPairingPage> {
                           ),
                           _Fingerprint(a.local.bundle.id),
                           Text(
-                            'Authenticated peer · ${a.window?.name ?? 'Device'}',
+                            'Pairing request · ${a.window?.name ?? 'Device'}',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           const Text(
-                            'Names are labels. Verify the full public keys.',
+                            'Names alone cannot identify a device. On each screen, match “Other device” to “This device” on the opposite screen.',
                           ),
                           _Verification(
                             key: ObjectKey(a),
@@ -96,27 +106,46 @@ class _QrPairingPageState extends State<QrPairingPage> {
                           ),
                           const SizedBox(height: 8),
                           const Text(
-                            'On Android, open Seekspan → Devices → Scan QR code. Keep both devices on the same private network.',
+                            'On Android, open Devices in Seekspan and select Connect a device. Keep both devices on the same private network.',
                           ),
                           const SizedBox(height: 12),
                           PairingCode(invite),
                           const SizedBox(height: 8),
                           const Text(
-                            'Keep this code private. Verify the phone on the next screen.',
+                            'Waiting for your phone to scan… Keep this code private. Next, compare both screens.',
                           ),
                         ] else if (qr.active) ...[
                           const LinearProgressIndicator(),
                           Text(
                             widget.host
                                 ? 'Preparing code…'
-                                : 'Checking both device identities…',
+                                : 'Connecting to your PC…',
                           ),
                         ] else if (qr.failure case final error?)
                           Semantics(
                             liveRegion: true,
                             child: Text(_qrError(error)),
                           )
-                        else if (d.policy.outcome case final outcome?)
+                        else if (paired) ...[
+                          Icon(
+                            Icons.check_circle_outline,
+                            size: 64,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          const SizedBox(height: 16),
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              'Paired on this device',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.headlineSmall,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Check My devices on both screens. No folders were shared. On the device with the files, choose Manage shared folders. Then in Search, select This device, then All available devices.',
+                          ),
+                        ] else if (d.policy.outcome case final outcome?)
                           Semantics(
                             liveRegion: true,
                             child: Text(_outcome(outcome)),
@@ -173,13 +202,13 @@ String _qrError(QrFailure error) => switch (error) {
   QrFailure.invalid => 'Invalid Seekspan code. Check both clocks and scan a fresh code from your PC.',
   QrFailure.version => 'This code needs a different Seekspan version. Update both devices or pair manually.',
   QrFailure.scope =>
-    'Choose addresses on the same private network and refresh the code.',
+    'Join the same private Wi-Fi on both devices and refresh the code.',
   QrFailure.expired =>
     'Code expired. Refresh the code on Windows and scan again.',
   QrFailure.identity =>
     'Identity verification failed. Stop and check the PC and the code.',
-  QrFailure.duplicate => 'This device is already trusted. Check both lists. Revoke one-sided trust before pairing again.',
+  QrFailure.duplicate => 'Already paired here. Check My devices on both screens. If only one lists the other, remove that entry before pairing again.',
   QrFailure.exhausted =>
     'Pairing stopped. Check for other requests and refresh the code.',
-  QrFailure.unavailable => 'Could not connect. Check Wi-Fi, private firewall access and device isolation. Refresh the code on Windows and try again.',
+  QrFailure.unavailable => 'Could not connect. Keep both apps open on the same private Wi-Fi, avoid guest networks and refresh the code on Windows.',
 };

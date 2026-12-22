@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/widgets/feature_page.dart';
+import '../../../app/navigation/introduction.dart';
 
 // Checked against pubspec.yaml in the release metadata test.
 const seekspanVersion = '1.0.0+1';
@@ -47,6 +48,15 @@ class SettingsScreen extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         const Text('Seekspan $seekspanVersion'),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.explore_outlined),
+          title: const Text('Show introduction'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => const Introduction())),
+        ),
         const Text('Windows x64 · Android ARM64'),
         const Text('Android file transfers require Android 10 or later.'),
         const SizedBox(height: 12),
@@ -54,7 +64,7 @@ class SettingsScreen extends StatelessWidget {
           child: Text('https://github.com/prakhar248/seekspan'),
         ),
         const SizedBox(height: 12),
-        const _Document('Privacy and sharing', 'docs/PRIVACY.txt'),
+        const PrivacyInformation(),
         const _Document('Third-party notices', 'THIRD_PARTY_NOTICES.md'),
         const _Document('License texts', 'THIRD_PARTY_LICENSES.txt'),
         ListTile(
@@ -69,6 +79,14 @@ class SettingsScreen extends StatelessWidget {
       ],
     );
   }
+}
+
+class PrivacyInformation extends StatelessWidget {
+  const PrivacyInformation({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      const _Document('Privacy and sharing', 'docs/PRIVACY.txt');
 }
 
 class _Document extends StatelessWidget {

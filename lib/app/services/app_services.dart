@@ -20,6 +20,7 @@ import '../../features/search/data/remote_search_handler.dart';
 import '../../features/search/presentation/filename_search_controller.dart';
 import '../../features/sharing/application/sharing_service.dart';
 import '../../features/sharing/data/sharing_repository.dart';
+import 'introduction_preference.dart';
 
 class AppServices {
   AppServices(this.index, this.search, this._shutdown, {PeerRegistry? registry})
@@ -29,6 +30,7 @@ class AppServices {
       ) {
     if (registry != null) _devices = DevicesController(registry, identity);
   }
+  IntroductionPreference? pendingIntroduction;
   TransferCoordinator? transfers;
   SharingService? _sharing;
   SharingService? get sharing => _sharing;
@@ -121,6 +123,10 @@ class AppServices {
           await db.close();
         }
       }, registry: PeerRegistry(db));
+      if (databasePath == null) {
+        final intro = IntroductionPreference();
+        if (!await intro.completed()) services.pendingIntroduction = intro;
+      }
       final devices = services.devices!;
       await devices.initialize();
       services._sharing = SharingService(

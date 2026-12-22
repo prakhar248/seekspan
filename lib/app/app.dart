@@ -4,6 +4,7 @@ import 'dart:ui' show AppExitResponse;
 import 'package:material_ui/material_ui.dart';
 
 import 'navigation/app_shell.dart';
+import 'navigation/introduction.dart';
 import 'services/app_services.dart';
 import 'theme/app_theme.dart';
 
@@ -16,6 +17,7 @@ class SeekspanApp extends StatefulWidget {
 }
 
 class _SeekspanAppState extends State<SeekspanApp> {
+  bool _addFirstFolder = false;
   ThemeMode _themeMode = ThemeMode.system;
   late Future<AppServices> _opening;
   late final AppLifecycleListener _lifecycle;
@@ -72,7 +74,7 @@ class _SeekspanAppState extends State<SeekspanApp> {
             return const Scaffold(
               body: Center(
                 child: CircularProgressIndicator(
-                  semanticsLabel: 'Opening local index',
+                  semanticsLabel: 'Opening your folders',
                 ),
               ),
             );
@@ -87,12 +89,12 @@ class _SeekspanAppState extends State<SeekspanApp> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Could not open the local index',
+                          'Could not open your saved folders',
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                         const SizedBox(height: 12),
                         const Text(
-                          'Close any other Seekspan window and check storage access. Your database has not been reset.',
+                          'Close any other Seekspan window and check storage access. Your saved settings have been kept.',
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 16),
@@ -109,8 +111,31 @@ class _SeekspanAppState extends State<SeekspanApp> {
               ),
             );
           }
+          final services = snapshot.requireData;
+          if (services.pendingIntroduction case final preference?) {
+            return Introduction(
+              onFinish: (addFolder) async {
+                final saved = await preference.complete();
+                if (!mounted) return;
+                setState(() {
+                  services.pendingIntroduction = null;
+                  _addFirstFolder = addFolder;
+                });
+                if (!saved && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Could not save your preference. The introduction may appear again.',
+                      ),
+                    ),
+                  );
+                }
+              },
+            );
+          }
           return AppShell(
-            services: snapshot.requireData,
+            services: services,
+            addFirstFolder: _addFirstFolder,
             themeMode: _themeMode,
             onThemeModeChanged: (mode) => setState(() => _themeMode = mode),
           );

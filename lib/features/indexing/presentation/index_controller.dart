@@ -89,7 +89,7 @@ class IndexController extends ChangeNotifier {
       } catch (_) {
         if (_disposed) return;
         folders[id] = folder.withOutcome(IndexOutcome.unresolved);
-        error = 'Could not reload folder details. Reopen Seekspan to verify the index.';
+        error = 'Could not reload folder details. Reopen Seekspan to check your folders.';
       }
       return;
     }
@@ -159,7 +159,7 @@ class IndexController extends ChangeNotifier {
           DatabaseException(kind: DatabaseError.busy) ||
           SafAccessException(
             reason: SafAccessError.busy,
-          ) => 'Index busy. Try again shortly.',
+          ) => 'Scanner busy. Try again shortly.',
           SafAccessException(reason: SafAccessError.unsupportedProvider) =>
             'Choose a local folder from device storage.',
           SafAccessException(
@@ -172,7 +172,7 @@ class IndexController extends ChangeNotifier {
           IndexOutcome.unauthorized =>
             android
                 ? 'Read access unavailable. Choose a local folder and allow read access.'
-                : 'Access unavailable. Choose a readable local NTFS folder below the drive root, outside links and app storage.',
+                : 'Access unavailable. Choose a folder on this PC, such as Documents. Avoid shortcuts, entire drives and app folders. Windows requires an NTFS drive.',
           _ => 'Could not complete the folder operation. Check access and try again.',
         };
       }

@@ -27,6 +27,10 @@ void main() {
       ),
     );
     expect(calls, 0);
+    expect(find.text('Show fingerprint'), findsNothing);
+    await tester.tap(find.text('Advanced settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Show fingerprint'));
     await tester.tap(find.text('Show fingerprint'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Could not load'), findsOneWidget);
@@ -53,6 +57,10 @@ void main() {
         home: Scaffold(body: DevicesScreen(loadIdentity: () => pending.future)),
       ),
     );
+    expect(find.text('Show fingerprint'), findsNothing);
+    await tester.tap(find.text('Advanced settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Show fingerprint'));
     await tester.tap(find.text('Show fingerprint'));
     await tester.pumpWidget(const SizedBox());
     pending.completeError(IdentityFailure.unavailable);

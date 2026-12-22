@@ -43,7 +43,7 @@ class IndexScreen extends StatelessWidget {
                       Semantics(
                         header: true,
                         child: Text(
-                          'Index',
+                          'My folders',
                           style: theme.textTheme.headlineMedium,
                         ),
                       ),
@@ -56,7 +56,7 @@ class IndexScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'New folders are indexed immediately. Refresh a folder to pick up changes.',
+                    'Adding a folder starts a scan. Refresh it after adding, moving or deleting files.',
                     style: theme.textTheme.bodyLarge?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -73,8 +73,8 @@ class IndexScreen extends StatelessWidget {
                   if (controller.needsRelease) ...[
                     Text(
                       controller.unresolved
-                          ? 'Folder registration or removal is unconfirmed. Retry the check or reopen Seekspan.'
-                          : 'Android permission cleanup pending. Retry to check registered folders and finish cleanup.',
+                          ? 'Could not confirm your folder changes. Retry the check or reopen Seekspan.'
+                          : 'Android still needs to release folder access. Retry to finish.',
                     ),
                     Align(
                       alignment: Alignment.centerLeft,
@@ -97,8 +97,8 @@ class IndexScreen extends StatelessWidget {
                       !controller.needsRelease)
                     const EmptyState(
                       icon: Icons.folder_open_outlined,
-                      title: 'No indexed folders',
-                      description: 'Choose a local folder and allow read access. Seekspan indexes filenames in its subfolders too. New folders start private.',
+                      title: 'No folders yet',
+                      description: 'Select Add folder and allow access to search file names here and in subfolders. Sharing starts off.',
                     )
                   else if (folders.isNotEmpty) ...[
                     const SizedBox(height: 16),
@@ -135,10 +135,9 @@ class _Progress extends StatelessWidget {
             : switch (progress.phase) {
                 IndexPhase.validating => 'Checking folder',
                 IndexPhase.scanning => 'Scanning',
-                IndexPhase.staging => 'Staging metadata',
+                IndexPhase.staging => 'Preparing file names',
                 IndexPhase.checkingAccess => 'Rechecking access',
-                IndexPhase.publishing =>
-                  'Finalizing index · cancellation closed',
+                IndexPhase.publishing => 'Saving changes · too late to cancel',
                 IndexPhase.finished => 'Finishing',
               };
         return ColoredBox(
@@ -165,7 +164,7 @@ class _Progress extends StatelessWidget {
                           ? controller.cancel
                           : null,
                       icon: const Icon(Icons.stop_circle_outlined),
-                      label: const Text('Cancel indexing'),
+                      label: const Text('Cancel scan'),
                     ),
                   ],
                 ),
@@ -176,7 +175,7 @@ class _Progress extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     Text('${stats.filesDiscovered} found'),
-                    Text('${progress.staged} staged'),
+                    Text('${progress.staged} prepared'),
                     Text('${stats.directoriesVisited} folders visited'),
                     Text('${stats.filesSkipped} files skipped'),
                     Text('${stats.directoriesSkipped} folders skipped'),
@@ -210,7 +209,7 @@ class _Folder extends StatelessWidget {
         scrollable: true,
         title: const Text('Remove folder?'),
         content: Text(
-          'Seekspan will remove “${folder.name}”, its indexed metadata and all its sharing permissions from this device. Your actual files and folders will not be deleted.',
+          'Seekspan will remove “${folder.name}”, its saved file list and all its sharing permissions from this device. Your actual files and folders will not be deleted.',
         ),
         actions: [
           TextButton(
@@ -252,16 +251,15 @@ class _Folder extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 folder.outcome == IndexOutcome.unresolved
-                    ? 'Current file count and publication time unknown'
-                    : '${folder.files} ${folder.files == 1 ? 'file' : 'files'} · ${success == null ? 'No successful index yet' : 'Last indexed ${localTimestamp(context, success)}'}',
+                    ? 'File count and scan time unknown'
+                    : '${folder.files} ${folder.files == 1 ? 'file' : 'files'} · ${success == null ? 'No completed scan yet' : 'Last scanned ${localTimestamp(context, success)}'}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
               if (folder.needsIdentityRefresh)
                 const Text(
-                  'Refresh this folder for secure downloads. The older index '
-                  'lacks file identity checks. You can still search the names.',
+                  'Refresh this folder for secure downloads. You can still search file names.',
                 ),
               if (folder.warning case final warning?) ...[
                 const SizedBox(height: 6),
@@ -269,7 +267,7 @@ class _Folder extends StatelessWidget {
                   liveRegion: true,
                   child: Text(
                     previous
-                        ? '$warning. Previous index still searchable.'
+                        ? '$warning. Previous scan still searchable.'
                         : warning,
                     style: TextStyle(color: theme.colorScheme.error),
                   ),
@@ -287,7 +285,7 @@ class _Folder extends StatelessWidget {
         OutlinedButton.icon(
           onPressed: enabled ? () => controller.refresh(folder.id) : null,
           icon: const Icon(Icons.refresh),
-          label: Text(success == null ? 'Index now' : 'Refresh'),
+          label: Text(success == null ? 'Scan now' : 'Refresh'),
         ),
         IconButton(
           tooltip: 'Remove ${folder.name}',
