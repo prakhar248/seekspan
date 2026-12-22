@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/widgets/seekspan_mark.dart';
+
 class Introduction extends StatefulWidget {
   const Introduction({super.key, this.onFinish});
   final Future<void> Function(bool addFolder)? onFinish;
@@ -11,7 +13,7 @@ class Introduction extends StatefulWidget {
 class _IntroductionState extends State<Introduction> {
   static const steps = [
     (
-      'Find files across your devices',
+      seekspanTitle,
       'Search by file name on your PC and phone. See which device has the file and save a copy when you need it.',
     ),
     (
@@ -98,7 +100,7 @@ class _IntroductionState extends State<Introduction> {
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.manage_search, color: colors.primary),
+                          const SeekspanMark(size: 34),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(

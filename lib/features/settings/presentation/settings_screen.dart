@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/widgets/feature_page.dart';
+import '../../../core/widgets/seekspan_mark.dart';
 import '../../../app/navigation/introduction.dart';
 
 // Checked against pubspec.yaml in the release metadata test.
@@ -47,7 +48,21 @@ class SettingsScreen extends StatelessWidget {
           child: Text('About Seekspan', style: theme.textTheme.titleMedium),
         ),
         const SizedBox(height: 8),
-        const Text('Seekspan $seekspanVersion'),
+        const Row(
+          children: [
+            SeekspanMark(size: 44),
+            SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Seekspan $seekspanVersion'),
+                  Text(seekspanTagline),
+                ],
+              ),
+            ),
+          ],
+        ),
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.explore_outlined),
@@ -74,6 +89,7 @@ class SettingsScreen extends StatelessWidget {
             context: context,
             applicationName: 'Seekspan',
             applicationVersion: seekspanVersion,
+            applicationIcon: const SeekspanMark(size: 44),
           ),
         ),
       ],

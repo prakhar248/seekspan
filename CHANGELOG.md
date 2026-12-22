@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Applied the Seekspan search-and-connection mark to launcher icons, startup, desktop navigation, onboarding, About and the README.
+
 - Refined the light and dark interface with illustrated onboarding, direct setup actions, clearer file sources and device cards.
 
 - Added a skippable local introduction with Settings replay. Renamed Index to My folders and clarified search sources, scan progress and transfer recovery.

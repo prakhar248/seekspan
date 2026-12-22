@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/widgets/seekspan_mark.dart';
+
 import '../../features/devices/presentation/devices_screen.dart';
 import '../../features/indexing/presentation/index_screen.dart';
 import '../../features/search/presentation/search_screen.dart';
@@ -201,7 +203,6 @@ class _DesktopNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     return Row(
       children: [
         NavigationRail(
@@ -223,19 +224,9 @@ class _DesktopNavigation extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: colors.primary,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.manage_search,
-                    color: colors.onPrimary,
-                    semanticLabel: extended ? null : 'Seekspan',
-                  ),
+                SeekspanMark(
+                  size: 36,
+                  semanticLabel: extended ? null : 'Seekspan',
                 ),
                 if (extended) ...[
                   const SizedBox(width: 10),

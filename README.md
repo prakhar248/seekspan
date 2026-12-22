@@ -1,6 +1,8 @@
 # Seekspan
 
-**Find a file on your PC from your phone, or the other way around.** Search by filename across folders you choose, see which device holds each match, then save a verified copy over your private network. Each device maintains its own index. Local search works offline.
+<img src="docs/brand/seekspan-proposal.svg" width="88" height="88" alt="Seekspan logo">
+
+**Find files across your devices.** Search by filename across folders you choose, see which device holds each match, then save a verified copy over your private network. Each device maintains its own index. Local search works offline.
 
 **Internal evaluation only.** Public distribution is on hold. Use synthetic files on a private LAN you control. [Release gates](docs/RELEASE_READINESS.md) · [Privacy](docs/PRIVACY.txt) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp" android:height="288dp"
+    android:viewportWidth="128" android:viewportHeight="128">
+    <!-- Foreground geometry from docs/brand/seekspan-proposal.svg -->
+    <group android:scaleX="0.6" android:scaleY="0.6"
+        android:translateX="25.6" android:translateY="25.6">
+        <path android:pathData="m79 79 24 24" android:strokeColor="#FFFFFF" android:strokeWidth="12" android:strokeLineCap="round" />
+        <path android:pathData="M22,55 a33,33 0,1 1 66,0 a33,33 0,1 1 -66,0 Z" android:strokeColor="#FFFFFF" android:strokeWidth="12" android:strokeLineCap="round" />
+        <path android:pathData="m43 61 24-12" android:strokeColor="#91F4E3" android:strokeWidth="7" android:strokeLineCap="butt" />
+        <path android:pathData="M35,61 a8,8 0,1 1 16,0 a8,8 0,1 1 -16,0 Z" android:fillColor="#91F4E3" />
+        <path android:pathData="M59,49 a8,8 0,1 1 16,0 a8,8 0,1 1 -16,0 Z" android:fillColor="#91F4E3" />
+    </group>
+</vector>

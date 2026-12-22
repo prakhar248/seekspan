@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/widgets/seekspan_mark.dart';
 import 'navigation/app_shell.dart';
 import 'navigation/introduction.dart';
 import 'services/app_services.dart';
@@ -71,10 +73,19 @@ class _SeekspanAppState extends State<SeekspanApp> {
         future: _opening,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const Scaffold(
+            return Scaffold(
               body: Center(
-                child: CircularProgressIndicator(
-                  semanticsLabel: 'Opening your folders',
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (Platform.isWindows) ...[
+                      const SeekspanMark(size: 72, semanticLabel: 'Seekspan'),
+                      const SizedBox(height: 20),
+                    ],
+                    const CircularProgressIndicator(
+                      semanticsLabel: 'Opening your folders',
+                    ),
+                  ],
                 ),
               ),
             );
