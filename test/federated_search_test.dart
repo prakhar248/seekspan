@@ -277,6 +277,45 @@ void main() {
       },
     );
   }
+  testWidgets('remote search and type filters work without local folders', (
+    t,
+  ) async {
+    final app = uiFixture();
+    addTearDown(app.close);
+    net = _Network();
+    app.search.attach(net);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SearchScreen(
+            search: app.search,
+            index: app.index,
+            openIndex: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('All folders'), findsNothing);
+    expect(find.text('Extension'), findsNothing);
+    await t.tap(find.byTooltip('Search scope'));
+    await t.pumpAndSettle();
+    await t.tap(
+      find.widgetWithText(
+        CheckedPopupMenuItem<String>,
+        'All available devices',
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Extension'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'note');
+    await t.pump(wait);
+    net.respond(0);
+    net.respond(1);
+    await t.pumpAndSettle();
+    expect(find.text('Note.txt'), findsWidgets);
+    expect(find.text('Find your files'), findsNothing);
+  });
+
   testWidgets('only a remote offer enables Download', (t) async {
     final app = uiFixture();
     addTearDown(app.close);
@@ -345,7 +384,7 @@ void main() {
         await t.pumpAndSettle();
         expect(
           find.textContaining(
-            online ? 'Pair a device' : 'Turn on Local networking',
+            online ? 'Pair a device' : 'Turn on Connect nearby devices',
           ),
           findsOneWidget,
         );

@@ -4,7 +4,7 @@
 
 ## Decision
 
-Use an optical channel to select one endpoint and pin the full Windows key and leaf. This removes the need to select an untrusted discovery record and synchronise two manual broadcasts. Preserve the manual directed exchange for inaccessible cameras and other supported devices. Local networking still starts off. The owner chooses a specific private IPv4 address. The QR path does not resolve names, follow links or search other interfaces.
+Use an optical channel to select one endpoint and pin the full Windows key and leaf. This removes the need to select an untrusted discovery record and synchronise two manual broadcasts. Preserve the manual directed exchange for inaccessible cameras and other supported devices. Local networking still starts off. The owner explicitly confirms networking on the sole eligible address or chooses a connection when several private IPv4 addresses qualify. The QR path does not resolve names, follow links or search other interfaces.
 
 ```mermaid
 sequenceDiagram

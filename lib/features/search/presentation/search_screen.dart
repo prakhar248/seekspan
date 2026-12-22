@@ -16,12 +16,14 @@ class SearchScreen extends StatefulWidget {
     required this.search,
     required this.index,
     required this.openIndex,
+    this.connectDevice,
     this.transfers,
     this.showTransfers,
   });
   final FilenameSearchController search;
   final IndexController index;
   final VoidCallback openIndex;
+  final VoidCallback? connectDevice;
   final TransferCoordinator? transfers;
   final VoidCallback? showTransfers;
 
@@ -99,7 +101,9 @@ class SearchScreenState extends State<SearchScreen> {
                       key: ValueKey((row.source, row.id)),
                       folder: row.local == null
                           ? row.label
-                          : '${search.remote ? 'This device · ' : ''}${root?.name ?? 'Unknown folder'}',
+                          : search.remote
+                          ? 'This device · ${root?.name ?? 'Unknown folder'}'
+                          : root?.name ?? 'Unknown folder',
                       warning:
                           single?.warning == null ||
                               widget.index.session != null
@@ -157,10 +161,10 @@ class SearchScreenState extends State<SearchScreen> {
           enabled: false,
           child: Text(
             !f.enabled
-                ? 'Turn on Local networking in Devices for remote search.'
+                ? 'Turn on Connect nearby devices in Devices to search other devices.'
                 : f.peers.isEmpty
                 ? 'Pair a device first.'
-                : 'Selecting remote devices sends the current name and extension, then each edit after a pause.',
+                : 'Selecting devices sends them your current search and file extension, then each edit after a pause.',
           ),
         ),
       ],
@@ -177,16 +181,17 @@ class SearchScreenState extends State<SearchScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'The name and extension are sent to the selected devices. Only loaded pages are ranked.',
-        ),
+        const SizedBox(height: 8),
         if (search.scope.text.trim().isNotEmpty)
           Wrap(
             spacing: 18,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (f.includesLocal)
+              if (f.includesLocal &&
+                  (search.loading ||
+                      search.error != null ||
+                      search.length == 0))
                 Text(
                   'This device · ${search.loading
                       ? 'Searching…'
@@ -197,18 +202,19 @@ class SearchScreenState extends State<SearchScreen> {
                       : 'Responded'}',
                 ),
               for (final p in f.pages)
-                Text(
-                  '${p.label} · ${p.capped ? 'First 100 shown • narrow the query' : switch (p.status) {
-                          PeerStatus.searching => 'Searching…',
-                          PeerStatus.responded => 'Responded',
-                          PeerStatus.empty => 'No matches',
-                          PeerStatus.offline => 'Offline or unreachable',
-                          PeerStatus.timeout => 'Timed out',
-                          PeerStatus.authentication => 'Authentication failed',
-                          PeerStatus.unavailable => 'Search unavailable',
-                          PeerStatus.invalid => 'Check name or extension length',
-                        }}',
-                ),
+                if (p.capped || p.status != PeerStatus.responded)
+                  Text(
+                    '${p.label} · ${p.capped ? 'First 100 shown • narrow the query' : switch (p.status) {
+                            PeerStatus.searching => 'Searching…',
+                            PeerStatus.responded => 'Responded',
+                            PeerStatus.empty => 'No matches',
+                            PeerStatus.offline => 'Offline or unreachable',
+                            PeerStatus.timeout => 'Timed out',
+                            PeerStatus.authentication => 'Could not verify device',
+                            PeerStatus.unavailable => 'Search unavailable',
+                            PeerStatus.invalid => 'Check name or extension length',
+                          }}',
+                  ),
               if (!search.waiting)
                 TextButton.icon(
                   onPressed: search.refresh,
@@ -223,7 +229,7 @@ class SearchScreenState extends State<SearchScreen> {
           ),
         if (f.partial || search.error != null)
           const Text(
-            'Partial results · Check sharing or verify the current address with Check in Devices.',
+            'Partial results · Keep both apps open. Check shared folders and Connection help in Devices.',
           ),
         if (search.waiting) const LinearProgressIndicator(),
       ],
@@ -285,7 +291,7 @@ class SearchScreenState extends State<SearchScreen> {
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (!search.remote)
+            if (!search.remote && folders.isNotEmpty)
               PopupMenuButton<String>(
                 tooltip: 'Filter by folder',
                 enabled: folders.isNotEmpty,
@@ -309,27 +315,28 @@ class SearchScreenState extends State<SearchScreen> {
                   active: root != null,
                 ),
               ),
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () async {
-                final choice = await showDialog<({String? extension})>(
-                  context: context,
-                  builder: (_) => _ExtensionDialog(current: extension),
-                );
-                if (mounted && choice != null) {
-                  search.filterExtension(choice.extension);
-                }
-              },
-              child: _Filter(
-                icon: Icons.filter_list,
-                label: extension == null
-                    ? 'Extension'
-                    : extension.isEmpty
-                    ? 'No extension'
-                    : extension,
-                active: extension != null,
+            if (folders.isNotEmpty || search.remote || extension != null)
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () async {
+                  final choice = await showDialog<({String? extension})>(
+                    context: context,
+                    builder: (_) => _ExtensionDialog(current: extension),
+                  );
+                  if (mounted && choice != null) {
+                    search.filterExtension(choice.extension);
+                  }
+                },
+                child: _Filter(
+                  icon: Icons.filter_list,
+                  label: extension == null
+                      ? 'Extension'
+                      : extension.isEmpty
+                      ? 'No extension'
+                      : extension,
+                  active: extension != null,
+                ),
               ),
-            ),
             if (extension != null || root != null)
               TextButton(
                 onPressed: search.clearFilters,
@@ -341,14 +348,14 @@ class SearchScreenState extends State<SearchScreen> {
         if (folders.isNotEmpty || search.remote) ...[
           const SizedBox(height: 12),
           Text(
-            'Last successful index · Files may have changed or become unavailable.',
+            'Results reflect the last scan. Files may have moved or changed.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
           if (widget.index.session != null)
             Text(
-              'Indexing in progress. Results update after publication.',
+              'Scanning… Results update when the scan finishes.',
               style: theme.textTheme.bodySmall,
             )
           else if (!search.remote && single?.warning != null)
@@ -364,8 +371,8 @@ class SearchScreenState extends State<SearchScreen> {
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 theme.platform == TargetPlatform.android
-                    ? 'Downloads · After verification, check the folder in the Android picker before saving. The picker turns networking off.'
-                    : 'Downloads · Choose a local NTFS folder before transfer. Existing files are kept.',
+                    ? 'After download, check the folder in the Android picker before saving. This turns off local networking.'
+                    : 'Choose a folder on this PC for your download. Existing files are kept.',
                 style: theme.textTheme.bodySmall,
               ),
             ),
@@ -375,7 +382,10 @@ class SearchScreenState extends State<SearchScreen> {
                 color: theme.colorScheme.onSurfaceVariant,
               ),
               child: _Columns(
-                name: Text('File name'),
+                name: Padding(
+                  padding: EdgeInsetsDirectional.only(start: 48),
+                  child: Text('File name'),
+                ),
                 folder: Text(search.remote ? 'Source' : 'Folder'),
                 size: Text('Size'),
                 modified: Text('Modified'),
@@ -416,8 +426,8 @@ class SearchScreenState extends State<SearchScreen> {
           LinearProgressIndicator(),
           SizedBox(height: 12),
           Text(
-            'Searching the local index…',
-            semanticsLabel: 'Searching the local index',
+            'Searching your folders…',
+            semanticsLabel: 'Searching your folders',
           ),
         ],
       );
@@ -431,30 +441,48 @@ class SearchScreenState extends State<SearchScreen> {
       );
     }
     if (widget.index.folders.isEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const EmptyState(
-            icon: Icons.create_new_folder_outlined,
-            title: 'No files indexed yet',
-            description: 'Add a folder in Index to search filenames offline. Pair devices later to search shared folders.',
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Find your files',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 6),
+              const Text('Start with a folder or pair another device.'),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: widget.index.busy || widget.index.needsRelease
+                        ? null
+                        : widget.openIndex,
+                    icon: const Icon(Icons.create_new_folder_outlined),
+                    label: const Text('Add a folder'),
+                  ),
+                  if (widget.connectDevice case final connect?)
+                    OutlinedButton.icon(
+                      onPressed: connect,
+                      icon: const Icon(Icons.devices_outlined),
+                      label: const Text('Connect a device'),
+                    ),
+                ],
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-          Center(
-            child: FilledButton.icon(
-              onPressed: widget.openIndex,
-              icon: const Icon(Icons.folder_open),
-              label: const Text('Go to Index'),
-            ),
-          ),
-        ],
+        ),
       );
     }
     if (search.scope.text.trim().isEmpty) {
       return const EmptyState(
         icon: Icons.manage_search,
         title: 'Find a file',
-        description: 'Type part of a filename to search your indexed folders.',
+        description: 'Type part of a filename to search your folders.',
       );
     }
     if (search.length == 0) {
@@ -628,6 +656,19 @@ class _ResultRow extends StatelessWidget {
   final String? warning;
   final bool wide;
 
+  Widget _source(ThemeData theme) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(
+        row.local == null ? Icons.devices_outlined : Icons.folder_outlined,
+        size: 15,
+        color: theme.colorScheme.primary,
+      ),
+      const SizedBox(width: 6),
+      Flexible(child: Text(folder, style: theme.textTheme.labelMedium)),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -637,6 +678,19 @@ class _ResultRow extends StatelessWidget {
             ? 'Access unavailable'
             : null);
     final name = Text(row.name, style: theme.textTheme.titleSmall);
+    final fileIcon = Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Icon(
+        Icons.insert_drive_file_outlined,
+        color: theme.colorScheme.primary,
+        size: 19,
+      ),
+    );
     final type = row.extension.isEmpty
         ? 'No extension'
         : row.extension.toUpperCase();
@@ -654,46 +708,51 @@ class _ResultRow extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (!wide) ...[
-                  Icon(
-                    Icons.insert_drive_file_outlined,
-                    color: theme.colorScheme.primary,
-                    size: 22,
-                  ),
-                  const SizedBox(width: 12),
-                ],
+                if (!wide) ...[fileIcon, const SizedBox(width: 12)],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (wide)
                         _Columns(
-                          name: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [name, Text(type)],
+                          name: Row(
+                            children: [
+                              fileIcon,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [name, Text(type)],
+                                ),
+                              ),
+                            ],
                           ),
-                          folder: Text(folder),
+                          folder: _source(theme),
                           size: Text(size),
                           modified: Text(time),
                         )
                       else ...[
                         name,
                         const SizedBox(height: 4),
-                        Text('$folder · $type · $size'),
+                        _source(theme),
+                        const SizedBox(height: 4),
+                        Text('$type · $size'),
                         Text('Modified $time'),
                       ],
                       if (row.local == null && transfers != null)
                         if (row.reference == null ||
                             !safeDownloadName(row.name))
-                          const Text('Search only or download unavailable')
+                          const Text(
+                            'Search only · Ask the owner to check download access and refresh the folder.',
+                          )
                         else
                           ListenableBuilder(
                             listenable: transfers!,
-                            builder: (context, _) => TextButton.icon(
+                            builder: (context, _) => FilledButton.tonalIcon(
                               icon: const Icon(Icons.download_outlined),
                               label: Text(
                                 transfers!.busy
-                                    ? 'Download in progress'
+                                    ? 'Transfer in progress'
                                     : 'Download',
                               ),
                               onPressed: transfers!.busy

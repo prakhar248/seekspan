@@ -55,7 +55,7 @@ void main() {
       ],
     );
     await launch(t, app);
-    await tap(t, 'Index');
+    await tap(t, 'My folders');
     expect(
       find.textContaining('Refresh this folder for secure downloads'),
       findsOneWidget,
@@ -87,7 +87,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'note');
       await tester.pump(const Duration(seconds: 3));
       expect(find.text('note'), findsOneWidget);
-      expect(find.textContaining('Searching the local index'), findsOneWidget);
+      expect(find.textContaining('Searching your folders'), findsOneWidget);
       expect(requests, ['first']);
       session.completion.complete(
         const IndexResult('one', 'run', IndexOutcome.success),
@@ -142,7 +142,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('private'), findsNothing);
       await tap(tester, 'Retry');
-      await tap(tester, 'Go to Index');
+      await tap(tester, 'Add a folder');
       await tap(tester, 'Search');
       expect(calls, 2);
     },
@@ -215,8 +215,7 @@ void main() {
         start: (_) => session,
       );
       await launch(tester, app, size: const Size(390, 844));
-      await tap(tester, 'Go to Index');
-      await tap(tester, 'Add folder', settle: false);
+      await tap(tester, 'Add a folder', settle: false);
       session.report(
         IndexPhase.scanning,
         observed: const ScanProgress(
@@ -226,7 +225,7 @@ void main() {
         staged: 12,
       );
       await tester.pump();
-      expect(find.text('12 staged'), findsOneWidget);
+      expect(find.text('12 prepared'), findsOneWidget);
       await tap(tester, 'Search');
       expect(session.cancelled, isFalse);
       session.report(
@@ -236,21 +235,21 @@ void main() {
           directoriesVisited: 4,
         ),
       );
-      await tap(tester, 'Index', settle: false);
+      await tap(tester, 'My folders', settle: false);
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('24 found'), findsOneWidget);
-      expect(find.text('Staging metadata'), findsOneWidget);
+      expect(find.text('Preparing file names'), findsOneWidget);
       session.report(IndexPhase.scanning, staged: 24);
       await tester.pump();
-      await tap(tester, 'Cancel indexing', settle: false);
+      await tap(tester, 'Cancel scan', settle: false);
       expect(session.cancelled, isTrue);
       expect(app.index.busy, isTrue);
       session.completion.complete(
         const IndexResult('one', 'run', IndexOutcome.cancelled),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Indexing cancelled'), findsOneWidget);
-      expect(find.textContaining('Previous index'), findsNothing);
+      expect(find.text('Scan cancelled'), findsOneWidget);
+      expect(find.textContaining('Previous scan'), findsNothing);
     },
   );
 
@@ -281,16 +280,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 260));
       await tester.pumpAndSettle();
       expect(app.search.hasMore, isTrue);
-      await tap(tester, 'Index');
+      await tap(tester, 'My folders');
       await tap(tester, 'Refresh', settle: false);
       session.report(IndexPhase.publishing);
       await tester.pump();
-      expect(find.textContaining('Finalizing index'), findsOneWidget);
+      expect(find.textContaining('Saving changes'), findsOneWidget);
       expect(
         tester
-            .widget<TextButton>(
-              find.widgetWithText(TextButton, 'Cancel indexing'),
-            )
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Cancel scan'))
             .onPressed,
         isNull,
       );
@@ -327,7 +324,7 @@ void main() {
       await tester.tap(find.byType(CheckedPopupMenuItem<String>).last);
       await tester.pumpAndSettle();
       expect(app.search.scope.rootId, 'one');
-      await tap(tester, 'Index');
+      await tap(tester, 'My folders');
       await tester.tap(find.byTooltip('Remove Fixture'));
       await tester.pumpAndSettle();
       expect(find.textContaining('will not be deleted'), findsOneWidget);
@@ -337,7 +334,7 @@ void main() {
       await tester.tap(find.byTooltip('Remove Fixture'));
       await tester.pumpAndSettle();
       await tap(tester, 'Remove folder');
-      expect(find.text('No indexed folders'), findsOneWidget);
+      expect(find.text('No folders yet'), findsOneWidget);
       expect(removed, 1);
       expect(app.search.scope.rootId, isNull);
       expect(app.search.length, 0);
@@ -391,11 +388,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Modified Unknown'), findsOneWidget);
         expect(tester.takeException(), isNull);
-        await tap(tester, 'Index');
+        await tap(tester, 'My folders');
         await tester.scrollUntilVisible(find.textContaining(warning), 150);
         await tester.pumpAndSettle();
         expect(
-          find.textContaining('Previous index'),
+          find.textContaining('Previous scan'),
           outcome == IndexOutcome.unresolved ? findsNothing : findsOneWidget,
         );
         expect(tester.takeException(), isNull);
@@ -408,14 +405,14 @@ void main() {
     (tester) async {
       final app = uiFixture(initial: [fixtureFolder]);
       await launch(tester, app);
-      await tap(tester, 'Index');
+      await tap(tester, 'My folders');
       await tester.sendKeyEvent(LogicalKeyboardKey.f3);
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus,
         isTrue,
       );
-      await tap(tester, 'Index');
+      await tap(tester, 'My folders');
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);

@@ -30,11 +30,11 @@ class LocalPage extends StatelessWidget {
   Widget build(BuildContext context) => Align(
     alignment: Alignment.topCenter,
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1100),
+      constraints: const BoxConstraints(maxWidth: 1024),
       child: LayoutBuilder(
         builder: (context, box) => Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: box.maxWidth >= 640 ? 40 : 16,
+            horizontal: box.maxWidth >= 640 ? 40 : 20,
           ),
           child: child,
         ),

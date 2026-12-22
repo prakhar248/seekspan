@@ -166,10 +166,10 @@ class FilenameSearchController extends ChangeNotifier {
       if (_disposed || generation != _generation) return;
       error = switch (failure) {
         DatabaseException(kind: DatabaseError.busy) =>
-          'The index is busy. Try again shortly.',
+          'Search is busy. Try again shortly.',
         DatabaseException(kind: DatabaseError.invalidInput) =>
           'Use up to 512 characters and a single extension such as pdf.',
-        _ => 'Could not search the index. Retry or reopen Seekspan.',
+        _ => 'Could not search your folders. Retry or reopen Seekspan.',
       };
     } finally {
       if (!_disposed) {

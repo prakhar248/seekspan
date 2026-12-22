@@ -19,6 +19,8 @@ import '../../../core/networking/protocol/qr_invitation.dart';
 import 'pairing_policy.dart';
 import 'qr_pairing.dart';
 
+typedef LocalNetwork = ({String name, LanEndpoint endpoint});
+
 class DevicesController extends ChangeNotifier implements SearchNetwork {
   DevicesController(
     this._registry,
@@ -80,14 +82,17 @@ class DevicesController extends ChangeNotifier implements SearchNetwork {
     if (!_closed) notifyListeners();
   }
 
-  static Future<List<LanEndpoint>> interfaces() async {
-    final result = <LanEndpoint>[];
+  static Future<List<LocalNetwork>> interfaces() async {
+    final result = <LocalNetwork>[];
     for (final nic in await NetworkInterface.list(
       type: InternetAddressType.IPv4,
     )) {
       for (final address in nic.addresses) {
         try {
-          result.add(LanEndpoint.parse('${address.address}:$port'));
+          result.add((
+            name: nic.name,
+            endpoint: LanEndpoint.parse('${address.address}:$port'),
+          ));
         } on FormatException {
           /* Exclude public, link-local and reserved addresses. */
         }

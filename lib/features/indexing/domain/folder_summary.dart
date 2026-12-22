@@ -33,12 +33,12 @@ class FolderSummary {
     IndexOutcome.unauthorized => 'Access lost or folder unavailable',
     IndexOutcome.rootFailed => 'Folder unavailable',
     IndexOutcome.unresolved =>
-      'Publication unconfirmed. Reopen Seekspan to check the index.',
-    IndexOutcome.interrupted => 'Indexing interrupted',
-    IndexOutcome.cancelled => 'Indexing cancelled',
+      'Could not confirm changes. Reopen Seekspan to check your folders.',
+    IndexOutcome.interrupted => 'Scan interrupted',
+    IndexOutcome.cancelled => 'Scan cancelled',
     IndexOutcome.incomplete => 'Incomplete scan',
-    IndexOutcome.busy => 'Index busy. Try again shortly',
+    IndexOutcome.busy => 'Scanner busy. Try again shortly',
     IndexOutcome.success || null => null,
-    _ => 'Indexing failed. Check access and retry',
+    _ => 'Scan failed. Check access and retry',
   };
 }

@@ -11,7 +11,7 @@ import '../services/app_services.dart';
 enum _Destination {
   search('Search', Icons.search_outlined, Icons.search),
   devices('Devices', Icons.devices_outlined, Icons.devices),
-  fileIndex('Index', Icons.folder_outlined, Icons.folder),
+  fileIndex('My folders', Icons.folder_outlined, Icons.folder),
   transfers('Transfers', Icons.swap_horiz_outlined, Icons.swap_horiz),
   settings('Settings', Icons.settings_outlined, Icons.settings);
 
@@ -26,11 +26,13 @@ class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
     required this.services,
+    this.addFirstFolder = false,
     required this.themeMode,
     required this.onThemeModeChanged,
   });
 
   final AppServices services;
+  final bool addFirstFolder;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
 
@@ -42,12 +44,19 @@ class _AppShellState extends State<AppShell> {
   static const _wideBreakpoint = 720.0;
   static const _extendedRailBreakpoint = 900.0;
 
+  final _devicesKey = GlobalKey<DevicesScreenState>();
   final _searchKey = GlobalKey<SearchScreenState>();
 
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleKey);
+    if (widget.addFirstFolder) {
+      _selected = _Destination.fileIndex;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.services.index.add();
+      });
+    }
   }
 
   @override
@@ -105,9 +114,23 @@ class _AppShellState extends State<AppShell> {
         transfers: widget.services.transfers,
         showTransfers: () => _select(_Destination.transfers.index),
         index: widget.services.index,
-        openIndex: () => _select(_Destination.fileIndex.index),
+        openIndex: () {
+          _select(_Destination.fileIndex.index);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _selected == _Destination.fileIndex) {
+              widget.services.index.add();
+            }
+          });
+        },
+        connectDevice: () {
+          _select(_Destination.devices.index);
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _devicesKey.currentState?.connect(),
+          );
+        },
       ),
       _Destination.devices => DevicesScreen(
+        key: _devicesKey,
         controller: widget.services.devices,
         sharing: widget.services.sharing,
         loadIdentity: widget.services.identity.initialize,
@@ -205,18 +228,18 @@ class _DesktopNavigation extends StatelessWidget {
                   height: 36,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: colors.primaryContainer,
+                    color: colors.primary,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(
                     Icons.manage_search,
-                    color: colors.onPrimaryContainer,
+                    color: colors.onPrimary,
                     semanticLabel: extended ? null : 'Seekspan',
                   ),
                 ),
                 if (extended) ...[
                   const SizedBox(width: 10),
-                  Text('Seekspan', style: theme.textTheme.titleMedium),
+                  Text('Seekspan', style: theme.textTheme.titleLarge),
                 ],
               ],
             ),

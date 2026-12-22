@@ -9,6 +9,8 @@ import '../../../core/security/identity/identity.dart';
 import '../../../core/widgets/feature_page.dart';
 import '../../../core/widgets/local_metadata.dart';
 import '../../sharing/application/sharing_service.dart';
+import '../../settings/presentation/settings_screen.dart'
+    show PrivacyInformation;
 import '../application/devices_controller.dart';
 import '../application/pairing_policy.dart';
 import '../data/peer_registry.dart';
@@ -29,17 +31,26 @@ class DevicesScreen extends StatefulWidget {
     required this.loadIdentity,
     this.controller,
     this.sharing,
+    this.networks = DevicesController.interfaces,
   });
   final Future<PublicIdentity> Function() loadIdentity;
   final DevicesController? controller;
   final SharingService? sharing;
+  final Future<List<LocalNetwork>> Function() networks;
   @override
-  State<DevicesScreen> createState() => _DevicesScreenState();
+  State<DevicesScreen> createState() => DevicesScreenState();
 }
 
-class _DevicesScreenState extends State<DevicesScreen> {
+class DevicesScreenState extends State<DevicesScreen> {
   String? _fingerprint;
   bool _busy = false, _failed = false;
+  final _advanced = ExpansibleController();
+  @override
+  void dispose() {
+    _advanced.dispose();
+    super.dispose();
+  }
+
   String? _notice;
   LanEndpoint? _selected;
   LanEndpoint? _bound;
@@ -61,37 +72,74 @@ class _DevicesScreenState extends State<DevicesScreen> {
     }
   }
 
+  String _networkName(String name) {
+    final lower = name.toLowerCase();
+    if (lower.startsWith('wlan')) return 'Wi-Fi';
+    if (lower.startsWith('eth') && !lower.startsWith('ethernet')) {
+      return 'Ethernet';
+    }
+    return name;
+  }
+
+  bool _askingForNetwork = false;
+
   Future<void> _enable({bool renew = false}) async {
+    if (_askingForNetwork) return;
+    _askingForNetwork = true;
     setState(() {
       _notice = null;
       _selected = null;
     });
     try {
-      final all = await DevicesController.interfaces();
+      final all = await widget.networks();
       if (!mounted) return;
       if (all.isEmpty) throw const FormatException();
+      final names = all.map((n) => _networkName(n.name)).toList();
+      String label(int i) =>
+          names.indexOf(names[i]) == names.lastIndexOf(names[i])
+          ? names[i]
+          : '${names[i]} (connection ${i + 1})';
       final endpoint = await showDialog<LanEndpoint>(
         context: context,
         builder: (context) => SimpleDialog(
           title: Text(
             renew
                 ? 'Renew certificate and enable'
-                : 'Select this device’s private address',
+                : 'Turn on local networking?',
           ),
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
               child: Text(
-                renew
-                    ? 'Keep this key and issue a new certificate. Revoke old pairings on both screens and verify again.'
-                    : 'Use a private network you control. This advertises a temporary label and address while the app is visible. Windows firewall access should be limited to this private network.',
+                [
+                  if (renew) 'Keep this key and issue a new certificate. Remove old pairings on both screens and verify again.',
+                  'Use only a private network you control. Nearby devices can see Seekspan and its address. Saved sharing permissions will apply until you hide or close the app.',
+                  if (defaultTargetPlatform == TargetPlatform.windows)
+                    'If Windows asks, allow access on private networks only.',
+                  if (all.length > 1)
+                    'Choose the connection you share with your other device.',
+                ].join('\n\n'),
               ),
             ),
-            for (final entry in all)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, entry),
-                child: Text(_address(entry)),
+            if (all.length == 1)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text('Connection · ${names.single}'),
               ),
+            for (var i = 0; i < all.length; i++)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, all[i].endpoint),
+                child: Text(
+                  all.length == 1 ? 'Turn on' : 'Turn on for ${label(i)}',
+                ),
+              ),
+            ExpansionTile(
+              title: const Text('Advanced'),
+              children: [
+                for (var i = 0; i < all.length; i++)
+                  Text('${label(i)} · ${_address(all[i].endpoint)}'),
+              ],
+            ),
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context),
               child: const Text('Cancel'),
@@ -108,11 +156,27 @@ class _DevicesScreenState extends State<DevicesScreen> {
     } catch (_) {
       if (mounted) {
         setState(
-          () => _notice =
-              'No private IPv4 address available. Check Wi-Fi and try again.',
+          () => _notice = 'No supported network found. Join your private Wi-Fi and try again.',
         );
       }
+    } finally {
+      _askingForNetwork = false;
     }
+  }
+
+  bool get _canConnect {
+    final controller = widget.controller;
+    return controller != null &&
+        (defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.android) &&
+        !controller.busy &&
+        !controller.changing &&
+        policy.available &&
+        policy.attempt == null;
+  }
+
+  Future<void> connect() async {
+    if (_canConnect) await _qr(defaultTargetPlatform == TargetPlatform.windows);
   }
 
   Future<void> _qr(bool host) async {
@@ -127,7 +191,10 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final manual = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => QrPairingPage(devices, host: host)),
     );
-    if (mounted && manual == true && devices.enabled) await _manual();
+    if (mounted && manual == true && devices.enabled) {
+      _advanced.expand();
+      await _manual();
+    }
   }
 
   void _select(LanEndpoint endpoint) {
@@ -152,15 +219,18 @@ class _DevicesScreenState extends State<DevicesScreen> {
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('Revoke this device?'),
+        title: Text('Remove ${peer.displayName}?'),
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'This stops active connections and deletes all its folder permissions and local trust. The other device keeps its own record. Pairing again requires fresh verification.',
+              'This stops connections and removes all folder permissions for this device. The other device keeps its record and any saved copies. To reconnect, verify both devices again.',
             ),
-            const SizedBox(height: 16),
-            _Fingerprint(peer.id),
+            ExpansionTile(
+              title: const Text('Advanced'),
+              tilePadding: EdgeInsets.zero,
+              children: [_Fingerprint(peer.id)],
+            ),
           ],
         ),
         actions: [
@@ -170,7 +240,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Revoke device'),
+            child: const Text('Remove'),
           ),
         ],
       ),
@@ -198,96 +268,96 @@ class _DevicesScreenState extends State<DevicesScreen> {
         ? _selected
         : null;
     final enabled = controller?.enabled ?? false;
+    final theme = Theme.of(context);
+    final windows = defaultTargetPlatform == TargetPlatform.windows;
+    final paired = controller != null && policy.peers.isNotEmpty;
+    final connectButton = Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: FilledButton.icon(
+        onPressed: _canConnect ? connect : null,
+        icon: Icon(windows ? Icons.qr_code : Icons.qr_code_scanner),
+        label: const Text('Connect a device'),
+      ),
+    );
     return FeaturePage(
       title: 'Devices',
-      description: 'Pairing verifies devices. In Folder sharing, allow searches and downloads separately.',
+      description: 'Search and share files across your devices.',
       children: [
-        Text(
-          'This device · ${defaultTargetPlatform.name}',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        const SizedBox(height: 8),
-        if (id != null) ...[
-          const Text('This device’s public key (SHA-256)'),
-          _Fingerprint(id),
-        ] else ...[
-          if (_failed)
-            const Text(
-              'Could not load the local identity. Check protected storage and try again.',
-            ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: OutlinedButton(
-              onPressed: _busy ? null : _show,
-              child: Text(
-                _busy
-                    ? 'Loading…'
-                    : _failed
-                    ? 'Retry'
-                    : 'Show fingerprint',
-              ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _deviceHeading(
+                  windows
+                      ? Icons.laptop_windows_outlined
+                      : Icons.smartphone_outlined,
+                  'This device',
+                  windows ? 'Windows PC' : 'Android device',
+                ),
+                if (controller != null) ...[
+                  const Divider(height: 24),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Connect nearby devices'),
+                    subtitle: Text(
+                      controller.changing
+                          ? 'Updating…'
+                          : enabled
+                          ? 'On while Seekspan is visible'
+                          : 'Off · Search on this device only',
+                    ),
+                    value: enabled,
+                    onChanged:
+                        controller.changing || (!enabled && !policy.available)
+                        ? null
+                        : (on) => on ? _enable() : devices.disable(),
+                  ),
+                ],
+              ],
             ),
           ),
+        ),
+        _title('My devices'),
+        if (controller != null && !policy.ready)
+          const Text(
+            'Could not load saved devices. Check storage and reopen Seekspan.',
+          )
+        else if (!paired)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _deviceHeading(
+                    Icons.devices_outlined,
+                    'No paired devices',
+                    'Pair your PC and phone on the same private Wi-Fi. Folders start private.',
+                  ),
+                  if (controller != null) ...[
+                    const SizedBox(height: 14),
+                    connectButton,
+                  ],
+                ],
+              ),
+            ),
+          )
+        else ...[
+          for (final peer in policy.peers) _peer(peer),
+          const SizedBox(height: 4),
+          connectButton,
         ],
         if (controller != null) ...[
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Local networking'),
-            subtitle: Text(
-              controller.changing
-                  ? 'Updating network…'
-                  : enabled
-                  ? 'Listening on ${_address(devices.local!)} · Turns off when hidden or closed'
-                  : 'Off · Enable only on a private network. Nearby devices can see this service.',
-            ),
-            value: enabled,
-            onChanged: controller.changing || (!enabled && !policy.available)
-                ? null
-                : (on) => on ? _enable() : devices.disable(),
-          ),
-          if ((defaultTargetPlatform == TargetPlatform.windows ||
-                  defaultTargetPlatform == TargetPlatform.android) &&
-              policy.attempt == null &&
-              !devices.exchanging) ...[
-            FilledButton.icon(
-              onPressed:
-                  devices.busy || controller.changing || !policy.available
-                  ? null
-                  : () => _qr(defaultTargetPlatform == TargetPlatform.windows),
-              icon: Icon(
-                defaultTargetPlatform == TargetPlatform.windows
-                    ? Icons.qr_code
-                    : Icons.qr_code_scanner,
-              ),
-              label: Text(
-                defaultTargetPlatform == TargetPlatform.windows
-                    ? 'Pair a device'
-                    : 'Scan QR code',
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              enabled
-                  ? 'Recommended · Scan only a code on your own PC. Pairing exchanges public device certificates on this network. You can also pair manually below.'
-                  : 'Choose a private address to enable local networking before pairing.',
-            ),
-          ],
           if (_notice case final text?) Text(text),
           if (controller.issue case final issue?)
             Semantics(
               liveRegion: true,
               child: Text(
                 _error(issue),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                style: TextStyle(color: theme.colorScheme.error),
               ),
-            ),
-          if (controller.issue == PeerIssue.localExpired &&
-              !controller.changing)
-            OutlinedButton(
-              onPressed: policy.peers.isEmpty
-                  ? () => _enable(renew: true)
-                  : null,
-              child: const Text('Renew expired certificate'),
             ),
           if (enabled) ...[
             if (policy.attempt case final a?)
@@ -308,81 +378,195 @@ class _DevicesScreenState extends State<DevicesScreen> {
             ] else ...[
               if (policy.outcome case final outcome?)
                 Semantics(liveRegion: true, child: Text(_outcome(outcome))),
-              _title('Nearby · Untrusted'),
-              if (!devices.discovery.active)
+            ],
+          ],
+        ],
+        const SizedBox(height: 16),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: const Text('Connection help'),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+          children: const [
+            Text(
+              'On both devices, join the same private Wi-Fi and select Connect a device. Show the code on your PC and scan it with your phone. Pairing exchanges public device IDs.',
+            ),
+            SizedBox(height: 10),
+            Text(
+              'Already paired? Turn on Connect nearby devices on both screens. On the device with the files, choose Manage shared folders.',
+            ),
+            SizedBox(height: 10),
+            Text(
+              'If a device is missing, keep both apps visible and avoid guest Wi-Fi. Use Advanced settings for manual pairing or connection checks.',
+            ),
+            PrivacyInformation(),
+          ],
+        ),
+        ExpansionTile(
+          controller: _advanced,
+          tilePadding: EdgeInsets.zero,
+          title: const Text('Advanced settings'),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'This device · ${defaultTargetPlatform.name}',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            if (id != null) ...[
+              const Text('This device’s public key (SHA-256)'),
+              _Fingerprint(id),
+            ] else ...[
+              if (_failed)
                 const Text(
-                  'Discovery unavailable. Try the other device’s address.',
-                )
-              else if (devices.discovery.observations.isEmpty)
-                const Text('Looking for nearby devices…'),
-              for (final item in devices.discovery.observations)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.wifi_find),
-                  title: Text(_address(item.endpoint)),
-                  subtitle: Text(
-                    item.compatible
-                        ? 'Unverified address'
-                        : 'Incompatible version',
-                  ),
-                  onTap: item.compatible && !devices.busy
-                      ? () => _select(item.endpoint)
-                      : null,
+                  'Could not load the local identity. Check protected storage and try again.',
                 ),
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: OutlinedButton(
-                  onPressed: devices.busy ? null : _manual,
-                  child: const Text('Enter address'),
+                  onPressed: _busy ? null : _show,
+                  child: Text(
+                    _busy
+                        ? 'Loading…'
+                        : _failed
+                        ? 'Retry'
+                        : 'Show fingerprint',
+                  ),
                 ),
               ),
-              if (remote != null) ...[
-                _title('Selected address · ${_address(remote)}'),
-                const Text(
-                  'To pair, exchange public identities on both screens. This sends your stable public certificate to the selected address. You will verify it next.',
-                ),
-                const SizedBox(height: 8),
-                FilledButton(
-                  onPressed: devices.busy
-                      ? null
-                      : () => devices.exchange(remote),
-                  child: const Text('Exchange public identities'),
-                ),
-              ],
             ],
+
+            if (controller?.issue == PeerIssue.localExpired &&
+                !devices.changing)
+              OutlinedButton(
+                onPressed: policy.peers.isEmpty
+                    ? () => _enable(renew: true)
+                    : null,
+                child: const Text('Renew expired certificate'),
+              ),
+            if (controller != null)
+              for (final peer in policy.peers) ...[
+                _title(peer.displayName),
+                _Fingerprint(peer.id),
+              ],
+            if (enabled) ...[
+              _title('This device’s address · ${_address(devices.local!)}'),
+              if (policy.attempt == null && !devices.exchanging) ...[
+                _title('Nearby · Untrusted'),
+                if (!devices.discovery.active)
+                  const Text(
+                    'Discovery unavailable. Try the other device’s address.',
+                  )
+                else if (devices.discovery.observations.isEmpty)
+                  const Text('Looking for nearby devices…'),
+                for (final item in devices.discovery.observations)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.wifi_find),
+                    title: Text(_address(item.endpoint)),
+                    subtitle: Text(
+                      item.compatible
+                          ? 'Unverified address'
+                          : 'Incompatible version',
+                    ),
+                    onTap: item.compatible && !devices.busy
+                        ? () => _select(item.endpoint)
+                        : null,
+                  ),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton(
+                    onPressed: devices.busy ? null : _manual,
+                    child: const Text('Enter address'),
+                  ),
+                ),
+                if (remote != null) ...[
+                  _title('Selected address · ${_address(remote)}'),
+                  const Text(
+                    'To pair, exchange public identities on both screens. This sends your stable public certificate to the selected address. You will verify it next.',
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton(
+                    onPressed: devices.busy
+                        ? null
+                        : () => devices.exchange(remote),
+                    child: const Text('Exchange public identities'),
+                  ),
+                ],
+
+                if (remote != null)
+                  for (final peer in policy.peers)
+                    if (peer.bundle.validAt(DateTime.now()) &&
+                        !policy.blocked(peer.id))
+                      OutlinedButton(
+                        onPressed: devices.busy
+                            ? null
+                            : () => devices.ping(peer.id, remote),
+                        child: Text(
+                          'Check ${peer.displayName} at ${_address(remote)}',
+                        ),
+                      ),
+              ],
+            ] else
+              const Text(
+                'Turn on Connect nearby devices for addresses and manual pairing.',
+              ),
           ],
-        ],
-        _title('Trusted devices'),
-        if (controller != null && !policy.ready)
-          const Text(
-            'Trust storage unavailable. Networking is locked. Check storage and reopen Seekspan.',
-          )
-        else if (controller == null || policy.peers.isEmpty)
-          const Text('No paired devices')
-        else ...[
-          if (enabled && remote == null)
-            const Text(
-              'Select a nearby address or enter one to check a connection.',
-            ),
-          for (final peer in policy.peers) _peer(peer, enabled ? remote : null),
-        ],
+        ),
       ],
     );
   }
 
-  Widget _peer(TrustedPeer peer, LanEndpoint? remote) {
+  Widget _deviceHeading(IconData icon, String title, String detail) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(
+            icon,
+            size: 21,
+            color: theme.colorScheme.onPrimaryContainer,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: theme.textTheme.titleMedium),
+              const SizedBox(height: 3),
+              Text(
+                detail,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _peer(TrustedPeer peer) {
     final valid = peer.bundle.validAt(DateTime.now());
     final blocked = policy.blocked(peer.id);
     final status = blocked
-        ? 'Access blocked · retry revocation before closing'
+        ? 'Access blocked · retry removal before closing'
         : !valid
-        ? 'Certificate expired or not yet valid · check clocks or revoke and pair again'
+        ? 'Cannot verify this device · Check the date and time on both devices'
         : devices.checking == peer.id
         ? 'Checking connection…'
         : policy.recent(peer.id)
-        ? 'Online · Authenticated in the last 15 seconds'
+        ? 'Verified within the last 15 seconds'
         : devices.enabled
-        ? 'Offline or not checked'
+        ? 'Connection unknown · Try a search'
         : 'Offline · Networking off';
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -391,16 +575,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              peer.displayName,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            Text(status, style: Theme.of(context).textTheme.titleSmall),
-            _Fingerprint(peer.id),
-            Text(
-              'Paired locally ${peer.pairedAt.toLocal().toString().split(' ').first}',
-            ),
-            const SizedBox(height: 8),
+            _deviceHeading(Icons.devices_outlined, peer.displayName, status),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 4,
@@ -416,23 +592,13 @@ class _DevicesScreenState extends State<DevicesScreen> {
                           )
                         : null,
                     icon: const Icon(Icons.folder_shared_outlined),
-                    label: const Text('Folder sharing'),
-                  ),
-                if (remote != null &&
-                    valid &&
-                    !blocked &&
-                    policy.attempt == null)
-                  OutlinedButton(
-                    onPressed: devices.busy
-                        ? null
-                        : () => devices.ping(peer.id, remote),
-                    child: Text('Check ${_address(remote)}'),
+                    label: const Text('Manage shared folders'),
                   ),
                 TextButton(
                   onPressed: policy.revoking(peer.id)
                       ? null
                       : () => _revoke(peer),
-                  child: Text(blocked ? 'Retry revocation' : 'Revoke'),
+                  child: Text(blocked ? 'Retry removal' : 'Remove device'),
                 ),
               ],
             ),
@@ -482,8 +648,12 @@ class _VerificationState extends State<_Verification> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (a.window == null) ...[
+              const Text('This device'),
+              _Fingerprint(a.local.bundle.id),
+            ],
             Text(
-              'Other device · ${_address(a.endpoint)}',
+              'Other device',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             _Fingerprint(a.remote.bundle.id),
@@ -601,38 +771,38 @@ class _EndpointDialogState extends State<_EndpointDialog> {
 }
 
 String _outcome(PairState state) => switch (state) {
-  PairState.verifying => 'Compare this full SHA-256 fingerprint directly with the other device. Reject any difference. This attempt expires in five minutes.',
+  PairState.verifying => 'Compare all 16 groups with “This device” on the other screen. Reject any difference. This attempt expires in five minutes.',
   PairState.approved => 'Approved here. Approve on the other screen, then choose Finish pairing on one device.',
-  PairState.confirming => 'Waiting for authenticated confirmation…',
-  PairState.committing => 'Saving local trust…',
-  PairState.unresolved => 'No confirmation. The other device may have saved trust. Check both screens and retry before expiry.',
-  PairState.paired =>
-    'Paired locally. Check both lists and run a connection check.',
+  PairState.confirming => 'Waiting for the other device…',
+  PairState.committing => 'Saving this device…',
+  PairState.unresolved => 'No confirmation. The other device may have finished pairing. Check both screens and retry before expiry.',
+  PairState.paired => 'Paired on this device. Check both lists before sharing.',
   PairState.rejected => 'Pairing rejected. Start a new exchange to try again.',
-  PairState.cancelled => 'Pairing cancelled here. Check the other device for a possible earlier commit.',
+  PairState.cancelled => 'Pairing cancelled here. Check whether the other device already saved the pairing.',
   PairState.expired => 'Pairing expired. Restart the exchange on both devices.',
   PairState.storageError =>
-    'Could not confirm trust storage. Reopen and check both lists.',
+    'Could not confirm pairing. Reopen and check both lists.',
 };
 
 String _error(PeerIssue issue) => switch (issue) {
-  PeerIssue.alreadyPaired => 'Already trusted here. For one-sided trust, revoke here before a fresh exchange.',
-  PeerIssue.changed => 'The certificate changed for this key. Verify the change, revoke the old record and pair again.',
-  PeerIssue.authentication => 'Authentication failed. Check the address, both approvals and clocks. A changed key or certificate requires fresh verification.',
-  PeerIssue.networkLost => 'The interface changed or the listener stopped. Check Wi-Fi and enable networking again.',
-  PeerIssue.localExpired => 'Check the clock. If the certificate has expired, revoke all old pairings here, enable networking again and choose renewal.',
-  PeerIssue.invalid =>
-    'Invalid, expired or self identity. Check both devices and exchange again.',
-  PeerIssue.storage => 'Could not confirm the storage change. Retry before closing. After restart check the trusted list.',
-  PeerIssue.identity => 'Identity unavailable or changed. Check protected storage. No key was reset.',
+  PeerIssue.alreadyPaired => 'Already paired here. If only one device lists the other, remove it there and pair again.',
+  PeerIssue.changed => 'The other device’s identity has changed. Stop and check both devices in person before removing the old pairing and pairing again.',
+  PeerIssue.authentication => 'Could not verify the device. Check approvals and the date and time on both screens. If the device identity changed, verify it again in person.',
+  PeerIssue.networkLost =>
+    'Connection lost. Check Wi-Fi and turn on Connect nearby devices again.',
+  PeerIssue.localExpired => 'Check the date and time. If they are correct, remove old pairings here and open Advanced settings to renew this device’s identity.',
+  PeerIssue.invalid => 'Could not identify the other device. Check both screens and start pairing again.',
+  PeerIssue.storage => 'Could not confirm the change. Retry before closing and check My devices after restarting.',
+  PeerIssue.identity => 'Could not load this device’s identity. Check storage access and reopen Seekspan.',
   PeerIssue.mismatch =>
     'Verify the entire fingerprint on the other screen first.',
-  PeerIssue.scope => 'Select a different address on the same private /24.',
+  PeerIssue.scope =>
+    'Connect both devices to the same private Wi-Fi and try again.',
   PeerIssue.timeout =>
     'Timed out. Check the network and retry on both devices.',
-  PeerIssue.full => 'The trusted list is full. Revoke an unused device first.',
+  PeerIssue.full => 'Device list full. Remove an unused device first.',
   PeerIssue.pending => 'Approve both devices before confirming.',
   PeerIssue.busy => 'Please wait a second and retry.',
-  PeerIssue.revoked => 'Trust withdrawn here.',
-  PeerIssue.unavailable => 'Connection unavailable. Check both addresses, approvals, network permissions and private firewall settings.',
+  PeerIssue.revoked => 'Device removed here.',
+  PeerIssue.unavailable => 'Could not connect. Check Wi-Fi and network permissions on both devices. See Connection help in Devices.',
 };

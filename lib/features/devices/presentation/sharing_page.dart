@@ -61,21 +61,21 @@ class _SharingScreenState extends State<SharingScreen> {
           scrollable: true,
           title: Text(
             folder == null
-                ? 'Withdraw all permissions?'
+                ? 'Stop all sharing?'
                 : retrieval
-                ? 'Allow file retrieval?'
-                : 'Allow metadata search?',
+                ? 'Allow downloads?'
+                : 'Allow searches?',
           ),
           content: Text(
             folder == null
                 ? 'Remove all folder permissions for ${widget.peer.displayName}? Pairing will stay active.'
                 : 'Folder “\u2068${folder.label}\u2069”\n'
                       '${folderReference(folder.id)}\n'
-                      'Last indexed ${localTimestamp(context, folder.indexed)}\n\n'
-                      'Check the folder ID in Index before sharing. '
-                      'This includes indexed subfolders.\n\n'
+                      'Last scanned ${localTimestamp(context, folder.indexed)}\n\n'
+                      'Check the folder ID in My folders before sharing. '
+                      'This includes scanned subfolders.\n\n'
                       'While networking is on, ${widget.peer.displayName} can '
-                      '${retrieval ? 'search names and read actual file contents' : 'search names and metadata without downloading files'}.',
+                      '${retrieval ? 'search file names and download copies to read actual file contents' : 'see file names, sizes and dates without downloading files'}.',
           ),
           actions: [
             TextButton(
@@ -88,7 +88,7 @@ class _SharingScreenState extends State<SharingScreen> {
                 folder == null
                     ? 'Withdraw'
                     : retrieval
-                    ? 'Allow retrieval'
+                    ? 'Allow download'
                     : 'Allow search',
               ),
             ),
@@ -135,7 +135,7 @@ class _SharingScreenState extends State<SharingScreen> {
       final theme = Theme.of(context);
       return Scaffold(
         appBar: AppBar(
-          title: const Text('Folder sharing'),
+          title: const Text('Manage shared folders'),
           actions: [
             IconButton(
               tooltip: 'Refresh permissions',
@@ -157,24 +157,30 @@ class _SharingScreenState extends State<SharingScreen> {
                       widget.peer.displayName,
                       style: theme.textTheme.titleLarge,
                     ),
-                    const Text('Verified key · SHA-256'),
-                    _Fingerprint(widget.peer.id),
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text('Advanced'),
+                      children: [
+                        const Text('Verified key · SHA-256'),
+                        _Fingerprint(widget.peer.id),
+                      ],
+                    ),
                     if (!trusted)
                       const Text(
                         'Device trust is no longer valid. Sharing is blocked.',
                       )
                     else ...[
                       const Text(
-                        'These permissions apply only from this device to this peer. Search works while both devices have networking on. Downloads also require retrieval permission.',
+                        'Pairing shares no folders. Choose what the paired device can find here. To share in the other direction, change settings on the other device.',
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        'Sharing includes indexed descendants. A shared parent can expose a subfolder even when its own switch is off.',
+                        'Sharing includes subfolders. If you share a parent folder, its subfolders are included even if their own switches are off.',
                       ),
                       const SizedBox(height: 12),
                       Text(
                         widget.devices.enabled
-                            ? 'Networking on · Each request will need a live, verified connection.'
+                            ? 'Networking on · Keep both apps open to search or download.'
                             : 'Networking off · Saved permissions are inactive.',
                       ),
                       if (_busy)
@@ -204,13 +210,13 @@ class _SharingScreenState extends State<SharingScreen> {
                               onPressed: _busy
                                   ? null
                                   : () => _change(null, Grant.none),
-                              child: const Text('Withdraw all permissions'),
+                              child: const Text('Stop all sharing'),
                             ),
                           ),
                         if (page.folders.isEmpty)
                           Text(
                             _number == 0
-                                ? 'Add a folder in Index to configure sharing.'
+                                ? 'Add a folder in My folders to configure sharing.'
                                 : 'No more folders.',
                           ),
                         for (final folder in page.folders)
@@ -281,18 +287,18 @@ class _SharingScreenState extends State<SharingScreen> {
             ),
             Text(
               !folder.available
-                  ? 'Unavailable · Check access and refresh in Index'
+                  ? 'Unavailable · Check access and refresh in My folders'
                   : !search
-                  ? 'Available locally · Private'
+                  ? 'Off for this folder'
                   : !widget.devices.enabled
-                  ? 'Available locally · Inactive'
-                  : 'Available locally · Permission configured',
+                  ? 'Sharing paused while offline'
+                  : 'Sharing enabled',
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Search metadata'),
+              title: const Text('Allow searches'),
               subtitle: const Text(
-                'Expose indexed filenames and metadata. Turning this off also withdraws retrieval.',
+                'Show file names, sizes and dates. Turning this off also stops downloads from this folder.',
               ),
               value: search,
               onChanged:
@@ -307,9 +313,9 @@ class _SharingScreenState extends State<SharingScreen> {
             if (_notice != null && _changedFolder == folder.id) _feedback(),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Retrieve files'),
+              title: const Text('Allow downloads'),
               subtitle: const Text(
-                'Allow access to actual file contents. Requires search.',
+                'Let the paired device save copies. Allow searches first. Copies already saved stay on that device.',
               ),
               value: retrieve,
               onChanged: _busy || !search || (!retrieve && !folder.available)

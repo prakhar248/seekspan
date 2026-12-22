@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Refined the light and dark interface with illustrated onboarding, direct setup actions, clearer file sources and device cards.
+
+- Added a skippable local introduction with Settings replay. Renamed Index to My folders and clarified search sources, scan progress and transfer recovery.
+- Made QR pairing the first option in Devices. Kept explicit network consent and both full comparisons. Moved manual controls into Advanced and explained separate search and download permissions. [Short-code verification](docs/QR_SHORT_CODE_PROPOSAL.md) remains a proposal.
+
 - Added offline privacy, version, repository and license information in Settings. Clarified first use, networking, download destinations, cancellation, progress and retry. Standardized the displayed name as Seekspan.
 - Added the [internal packaging procedure](docs/INTERNAL_RELEASE.md), portable ZIP instructions, Android checks, SHA-256 sums and a review-only [icon proposal](docs/brand/seekspan-proposal.svg). Version and production icons are unchanged.
 
