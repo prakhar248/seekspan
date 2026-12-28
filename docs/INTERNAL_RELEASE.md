@@ -2,6 +2,10 @@
 
 **Milestone 15.2 · 21–22 December 2026** · Local development artifacts only. The version, signing, installer, branding and distribution decisions below require owner approval. [Evidence](TESTING.md#internal-release-preparation) · [Open gates and operator checklist](RELEASE_READINESS.md) · [Privacy](PRIVACY.txt)
 
+## Image text build changes
+
+See [native prerequisites and checksums](ARCHITECTURE.md#building-the-ocr-library). Use a short checkout path on Windows. Allow CMake to download the two hash-pinned archives during a cold build. No additional installation or model download is required at runtime. Both native dependencies are linked into seekspan_ocr.dll or lib/arm64-v8a/libseekspan_ocr.so. Keep assets/ocr/eng.traineddata under flutter_assets. The staging script requires these files, the current brand asset, the model hash and the license documents. Run the [native regression and benchmark](TESTING.md#image-text) and repeat on the final signed packages. The older inventories below cover the earlier build.
+
 ## Version proposal
 
 | Stage | Git label | Pubspec and About | Android name / code | Proposed Windows numeric file version |

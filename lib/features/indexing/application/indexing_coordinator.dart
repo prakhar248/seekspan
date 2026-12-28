@@ -458,6 +458,12 @@ final class IndexingCoordinator {
     return IndexResult(s.rootId, s.runId, IndexOutcome.unresolved);
   }
 
+  /// Keep provider failures distinct from a confirmed lost ownership claim.
+  Future<bool> imageAccess(IndexedRoot root) async {
+    if (root.platform != platform) return false;
+    return _check(root.locator, root.safOwner);
+  }
+
   /// Startup availability check only. A refresh always authorizes again.
   Future<bool> hasAccess(IndexedRoot root) async {
     try {

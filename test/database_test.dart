@@ -77,13 +77,13 @@ void main() {
     },
   );
 
-  test('creates a real file with version 6 tables and indexes', () async {
+  test('creates a real file with version 7 tables and indexes', () async {
     expect(File(path).existsSync(), isFalse);
     await openDatabase();
     expect(File(path).existsSync(), isTrue);
-    expect(database.capabilities.schemaVersion, 6);
+    expect(database.capabilities.schemaVersion, 7);
     expect(await database.select('PRAGMA user_version'), [
-      {'user_version': 6},
+      {'user_version': 7},
     ]);
     expect(
       await database.select(
@@ -94,9 +94,18 @@ void main() {
         {'name': 'index_runs'},
         {'name': 'indexed_roots'},
         {'name': 'local_certificate'},
+        {'name': 'ocr_folders'},
+        {'name': 'ocr_fts'},
+        {'name': 'ocr_fts_config'},
+        {'name': 'ocr_fts_data'},
+        {'name': 'ocr_fts_docsize'},
+        {'name': 'ocr_fts_idx'},
+        {'name': 'ocr_items'},
+        {'name': 'ocr_settings'},
         {'name': 'peer_root_grants'},
         {'name': 'peer_trust'},
         {'name': 'sharing_state'},
+        {'name': 'sqlite_sequence'},
         {'name': 'staged_files'},
       ],
     );
@@ -489,7 +498,7 @@ void main() {
       final fixture = sqlite3.open(path);
       fixture.execute('CREATE TABLE marker (value TEXT)');
       fixture.execute('INSERT INTO marker VALUES (?)', ['keep']);
-      fixture.execute('PRAGMA user_version = 7');
+      fixture.execute('PRAGMA user_version = 8');
       fixture.close();
       await expectLater(
         DatabaseService.open(databasePath: path),
@@ -502,7 +511,7 @@ void main() {
         reopened.select('SELECT value FROM marker').single['value'],
         'keep',
       );
-      expect(reopened.select('PRAGMA user_version').single['user_version'], 7);
+      expect(reopened.select('PRAGMA user_version').single['user_version'], 8);
       expect(
         reopened.select('PRAGMA journal_mode').single['journal_mode'],
         'delete',

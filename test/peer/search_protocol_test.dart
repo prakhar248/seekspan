@@ -9,6 +9,39 @@ void main() {
   final req = SearchRequest('🚀%_', extension: '.TXT', limit: 2);
   final id = requestId(), file = 'a' * 32;
   final wire = DiagnosticHttp.searchRequest(id, req);
+  test(
+    'image response requires explicit opt-in and bounded matching plaintext',
+    () {
+      final request = SearchRequest('exam', imageText: true);
+      expect(SearchRequest.parse(request.encode()).imageText, isTrue);
+      expect(
+        SearchRequest.parse(SearchRequest('exam').encode()).imageText,
+        isFalse,
+      );
+      for (final snippet in [
+        'no match',
+        'exam\u202E',
+        'exam\nbody',
+        'exam${'x' * 157}',
+      ]) {
+        expect(
+          () => SearchHit(file, 'a.jpg', 1, 2, request, snippet: snippet),
+          throwsA(InvalidSearch.message),
+        );
+      }
+      final encoded = SearchReply([
+        SearchHit(file, 'a.jpg', 1, 2, request, snippet: 'My Exam'),
+      ], null).encode();
+      expect(
+        () => SearchReply.parse(encoded, SearchRequest('exam')),
+        throwsA(InvalidSearch.message),
+      );
+      expect(
+        SearchReply.parse(encoded, request).hits.single.snippet,
+        'My Exam',
+      );
+    },
+  );
   final hit = SearchHit(file, '🚀%_.txt', null, null, req);
   final frame = DiagnosticHttp.request(production: true)..add(wire);
   final reply = frame.searchReply(SearchReply([hit], null));

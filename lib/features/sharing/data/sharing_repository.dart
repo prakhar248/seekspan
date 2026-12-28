@@ -3,8 +3,23 @@ import '../../devices/data/peer_registry.dart';
 import '../../indexing/data/indexed_root_repository.dart';
 import '../../indexing/domain/indexed_root.dart';
 
-/// Only these three states are representable. Withdrawing search removes both.
-enum Grant { none, search, searchAndRetrieve }
+/// Both extra permissions depend on search. Neither implies the other.
+enum Grant {
+  none,
+  search,
+  searchAndRetrieve,
+  searchImages,
+  searchImagesAndRetrieve;
+
+  bool get downloads =>
+      this == searchAndRetrieve || this == searchImagesAndRetrieve;
+  bool get images => this == searchImages || this == searchImagesAndRetrieve;
+
+  static Grant permissions({required bool images, required bool downloads}) =>
+      images
+      ? (downloads ? searchImagesAndRetrieve : searchImages)
+      : (downloads ? searchAndRetrieve : search);
+}
 
 typedef GrantRow = ({IndexedRoot root, Grant grant});
 typedef GrantSnapshot = ({int revision, int count, List<GrantRow> rows});
@@ -46,7 +61,7 @@ class SharingRepository {
     final rows = await database.select(
       '''
       WITH folders AS (
-        SELECT r.*,g.retrieve_file FROM indexed_roots r
+        SELECT r.*,g.retrieve_file,g.image_text FROM indexed_roots r
         ${grantedOnly ? 'JOIN' : 'LEFT JOIN'} peer_root_grants g
           ON g.root_id=r.id AND g.device_id=? AND g.search_metadata=1
         ${rootId == null ? '' : 'WHERE r.id=?'}
@@ -69,8 +84,10 @@ class SharingRepository {
               root: IndexedRootRepository.fromRow(row),
               grant: switch (row['retrieve_file']) {
                 null => Grant.none,
-                0 => Grant.search,
-                1 => Grant.searchAndRetrieve,
+                0 || 1 => Grant.permissions(
+                  images: row['image_text'] == 1,
+                  downloads: row['retrieve_file'] == 1,
+                ),
                 _ => throw StateError('Invalid grant'),
               },
             ),
@@ -103,18 +120,19 @@ class SharingRepository {
     await database.execute(
       '''
       INSERT INTO peer_root_grants
-        (device_id,root_id,search_metadata,retrieve_file,created_at,modified_at)
-      SELECT p.device_id,r.id,1,?,?,? FROM peer_trust p
+        (device_id,root_id,search_metadata,retrieve_file,image_text,created_at,modified_at)
+      SELECT p.device_id,r.id,1,?,?,?,? FROM peer_trust p
         CROSS JOIN sharing_state s JOIN indexed_roots r ON r.id=?
       WHERE $_trust AND s.revision=?
         AND (EXISTS(SELECT 1 FROM peer_root_grants WHERE device_id=p.device_id AND root_id=r.id)
           OR (SELECT count(*) FROM peer_root_grants WHERE device_id=p.device_id) < ?)
       ON CONFLICT(device_id,root_id) DO UPDATE
-        SET retrieve_file=excluded.retrieve_file,
+        SET retrieve_file=excluded.retrieve_file, image_text=excluded.image_text,
             modified_at=max(modified_at,excluded.modified_at)
     ''',
       [
-        grant == Grant.searchAndRetrieve ? 1 : 0,
+        grant.downloads ? 1 : 0,
+        grant.images ? 1 : 0,
         now,
         now,
         rootId,

@@ -4,6 +4,19 @@ Windows x64 and Android ARM64 • 1.0.0+1 internal builds • 21 December 2026
 
 Keep this inventory, the [supplemental license texts](THIRD_PARTY_LICENSES.txt) and the **complete Flutter notices** together. Flutter includes the latter as gzip-compressed `NOTICES.Z` under `data/flutter_assets/` on Windows and `assets/flutter_assets/` in the APK. Extract a readable copy for recipients when packaging. Do not remove copyrights, terms, disclaimers or bundled third-party notices. This inventory does not license Seekspan itself.
 
+## Offline image text
+
+The project builds seekspan_ocr.dll and libseekspan_ocr.so from the following sources. The [native build](docs/ARCHITECTURE.md#building-the-ocr-library) pins and verifies them. Include THIRD_PARTY_LICENSES.txt and Flutter notices with both artifacts.
+
+| Upstream | Version or revision | Delivery and terms |
+| --- | --- | --- |
+| [Tesseract](https://github.com/tesseract-ocr/tesseract/tree/5.5.6) | 5.5.6 | Library, Apache-2.0. Google, Hewlett-Packard and contributors. |
+| [Leptonica](https://github.com/DanBloomberg/leptonica/tree/1.87.0) | 1.87.0 | Statically linked, BSD-2-Clause. Keep the included copyright and disclaimer. |
+| [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd) | 87416418657359cb625c412a48b6e1d6d41c29bd | Unmodified English trained data, Apache-2.0. |
+| [Android NDK](https://developer.android.com/ndk) | 28.2.13676358 | Static C++ runtime. LLVM notices and exceptions included. |
+
+The project supplies separate build rules and a C ABI bridge. Upstream source archives are unmodified. No model downloader or system OCR executable is distributed.
+
 ## Internal package review
 
 Open Settings → About Seekspan for this inventory, supplemental texts and the Flutter license browser offline. The internal Windows ZIP includes a readable copy of the SDK notices. The ARM64 APK embeds the same three notice resources. Preserve them together and verify the packaged bytes after each build. Final review of embedded dependencies, fonts and delivery is still required.

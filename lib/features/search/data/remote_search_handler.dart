@@ -12,8 +12,13 @@ import 'local_search_repository.dart';
 
 /// A single-use v1 keyset. Never hold a socket, grant or TLS context here.
 final class _Continuation {
-  _Continuation(Allowed access, SearchRequest request, this.after, this.expires)
-    : peer = access.deviceId,
+  _Continuation(
+    Allowed access,
+    SearchRequest request,
+    this.after,
+    this.expires,
+    this.ocrRevision,
+  ) : peer = access.deviceId,
       relationship = access.relationship,
       roots = access.rootIds,
       revision = access.revision,
@@ -24,6 +29,7 @@ final class _Continuation {
   final String peer, relationship, query;
   final String? extension;
   final int limit, revision;
+  final int? ocrRevision;
   final Set<String> roots;
   final SearchCursor after;
   final Duration expires;
@@ -37,6 +43,7 @@ final class _Continuation {
       roots.containsAll(access.rootIds) &&
       query == request.text &&
       extension == request.extension &&
+      (ocrRevision != null) == request.imageText &&
       limit == request.limit;
 }
 
@@ -125,12 +132,20 @@ final class RemoteSearchHandler {
         }
         _pages.remove(key);
       }
+      Future<int> revision() async =>
+          (await repository.database.select(
+                'SELECT revision FROM ocr_settings',
+              )).single['revision']
+              as int;
+      final ocrRevision = request.imageText ? await revision() : null;
+      if (saved != null && saved.ocrRevision != ocrRevision) return deny();
       final page = await repository.searchScopedPage(
         access,
         request.text,
         extension: request.extension,
         limit: request.limit,
         after: saved?.after,
+        imageText: request.imageText,
       );
       if (page == null || !access.current) return deny();
 
@@ -144,6 +159,7 @@ final class RemoteSearchHandler {
           row.sizeBytes,
           row.modifiedAt?.millisecondsSinceEpoch,
           request,
+          snippet: row.snippet,
           reference:
               allowRetrieval &&
                   row.canRetrieve &&
@@ -178,13 +194,21 @@ final class RemoteSearchHandler {
         );
         _save(
           next,
-          _Continuation(access, request, after, _clock.elapsed + lifetime),
+          _Continuation(
+            access,
+            request,
+            after,
+            _clock.elapsed + lifetime,
+            ocrRevision,
+          ),
         );
       }
       final submit = prepare(SearchReply(hits, next));
       // All serialization precedes the last durable and live checks. Neither
       // the epoch fence nor the socket admission yields to the event loop.
-      if (!await access.revalidate() || !access.current) {
+      if ((ocrRevision != null && await revision() != ocrRevision) ||
+          !await access.revalidate() ||
+          !access.current) {
         _pages.remove(next);
         return deny();
       }

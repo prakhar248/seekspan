@@ -6,6 +6,8 @@ Choose a folder to index its filenames, sizes, dates and local locations, includ
 
 Seekspan stores its SQLite index, trusted peers and sharing choices in application support storage on Windows and internal app storage on Android. The database is not encrypted by Seekspan. Protect the device, account and backups. Removing entries does not guarantee secure erasure.
 
+Image text is off until you select folders and enable reading in Settings. Seekspan opens those images locally and stores recognized English text in the same unencrypted database. Pausing keeps old text searchable. Deselect a folder or use Remove all image text to delete indexed text and its image sharing permissions. Refresh after changes. A backup, free database page or journal can retain earlier data.
+
 Your installation key uses Windows user protection (DPAPI) or Android Keystore protection with a private record in no-backup storage. The app uses key material in memory. Android backup rules exclude the index and folder permission ledger. System and vendor behavior can vary.
 
 On your private network
@@ -18,7 +20,9 @@ What a paired device can see
 
 In Devices, open Manage shared folders for a trusted peer. Allow searches lets that peer enumerate indexed names, sizes and modification times in the selected folder and its indexed descendants. A shared parent includes its subfolders. Allow downloads separately permits copies of eligible files.
 
-Choosing a remote search sends filename text and filters to the selected peers, potentially while you type. Each device searches its own index. Results are temporary on the requester. Seekspan uses direct authenticated TLS connections without a central account or cloud index.
+Allow image text searches is a separate permission per device and folder. It lets that device discover images by their text and retain short excerpts, even without downloads. Repeated searches can reveal much of a document.
+
+Choosing a remote search sends query text and filters to the selected peers, potentially while you type. Each device searches its own index. Results are temporary on the requester. Seekspan uses direct authenticated TLS connections without a central account or cloud index.
 
 Saving a copy
 
@@ -26,6 +30,6 @@ Download requests one file from its owner. Seekspan checks access and verifies t
 
 Stopping access
 
-Under Devices → Manage shared folders, disable retrieval to stop downloads or disable search to withdraw both permissions. Use Stop all sharing for that peer. Remove device removes local trust and grants. Check that changes were saved. The other device keeps its own record.
+Under Devices → Manage shared folders, disable retrieval to stop downloads or disable search to withdraw all three permissions. Use Stop all sharing for that peer. Remove device removes local trust and grants. Check that changes were saved. The other device keeps its own record.
 
 Seekspan stops new sends on local withdrawal. Android checks external read access during active sending within 256 KiB or 250 ms of admission, whichever comes first. Scheduling and provider delays affect detection. You cannot recall bytes already in transit, earlier results or saved copies.

@@ -132,6 +132,13 @@ final class SharingService {
   void Function()? onInvalidated;
   bool _closed = false;
 
+  // Invalidate already framed search replies before deleting sensitive text.
+  // The durable revision also invalidates continuations and read-back checks.
+  void invalidateImageAccess() {
+    _epoch++;
+    onInvalidated?.call();
+  }
+
   bool canConfigure(TrustedPeer peer) =>
       !_closed && _store.database.isOpen && _trust.current(peer);
 
@@ -268,12 +275,12 @@ final class SharingService {
           }
           if (item.grant == Grant.none ||
               (capability == Capability.retrieveFile &&
-                  item.grant != Grant.searchAndRetrieve)) {
+                  !item.grant.downloads)) {
             continue;
           }
           if (await _index.availableForSharing(item.root)) {
             ids.add(item.root.id);
-            if (item.grant == Grant.searchAndRetrieve) {
+            if (item.grant.downloads) {
               eligible.add(item.root.id);
             }
           }

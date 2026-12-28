@@ -2,7 +2,7 @@
 
 <img src="docs/brand/seekspan-proposal.svg" width="88" height="88" alt="Seekspan logo">
 
-**Find files across your devices.** Search by filename across folders you choose, see which device holds each match, then save a verified copy over your private network. Each device maintains its own index. Local search works offline.
+**Find files across your devices.** Search by file name or optional image text across folders you choose, see which device holds each match, then save a verified copy over your private network. Each device maintains its own index. Local search works offline.
 
 **Internal evaluation only.** Public distribution is on hold. Use synthetic files on a private LAN you control. [Release gates](docs/RELEASE_READINESS.md) · [Privacy](docs/PRIVACY.txt) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
@@ -11,7 +11,7 @@
 | Platform | Evaluation setup |
 | --- | --- |
 | Windows 11 x64 | In a clean test account, verify the [internal ZIP](docs/INTERNAL_RELEASE.md) checksum, extract the entire folder and open `seekspan.exe`. Keep its DLLs and data together. Use local NTFS storage. [Instructions](docs/WINDOWS.txt) |
-| Android ARM64 | Use a dedicated test device with no previous installation. Verify the APK digest and signer before installing the development build. Minimum Android 7 (API 24). Transfers require Android 10 (API 29) or newer and supported local storage. Tested on Android 16. |
+| Android ARM64 | Use a dedicated test device with no previous installation. Verify the APK digest and signer before installing the development build. Minimum Android 7 (API 24). Transfers and image recognition require Android 10 (API 29) or newer and supported local storage. Tested on Android 16. |
 
 On first launch, follow the introduction or choose **Skip**. Reopen it from **Settings → Show introduction**. Neither action starts networking or asks for camera or folder access.
 
@@ -32,9 +32,9 @@ flowchart LR
 
 Discovery supplies a possible address. Pairing binds trust to a device certificate. Each owner checks grants, runs a scoped query and returns eligible metadata. A download requires fresh authorization and an explicit destination. The receiver verifies length and SHA-256. There is no central index or cloud account.
 
-The local database contains sensitive metadata without database-level encryption. Recipients can keep earlier results and copies. Both peers must be available for live results. Automatic synchronization, content search and internet connectivity are outside this release. [Roadmap](docs/ROADMAP.md)
+The local database stores sensitive metadata and any indexed image text without database-level encryption. Recipients can keep earlier results and copies. Both peers must be available for live results. Automatic synchronization, general document search and internet connectivity are outside this release. [Roadmap](docs/ROADMAP.md)
 
-**Local validation** · 433 Flutter tests passed with two Windows skips and 36 Android instrumentation tests passed. Both release configurations built. The [previous load investigation](docs/SECURITY_AUDIT.md) left a transfer interruption unexplained. [Evidence and scope](docs/TESTING.md)
+**Internal validation** · Both release configurations built. See the [image text results and outstanding physical checks](docs/TESTING.md#image-text). The [previous load investigation](docs/SECURITY_AUDIT.md) left a transfer interruption unexplained. [Evidence and scope](docs/TESTING.md)
 
 Keep both apps visible during the network transfer. Hiding either app stops LAN access. A source refresh or change to sharing can interrupt a send even if it concerns another folder. If a transfer stops, check current access, enable networking on both devices and search again. A retry starts at zero. Check the selected folder before retrying an unconfirmed save, especially on Android.
 
@@ -42,7 +42,7 @@ Keep both apps visible during the network transfer. Hiding either app stops LAN 
 
 1. Open **My folders → Add folder**. Windows accepts a local NTFS directory below a drive root. Avoid links, network locations, cloud placeholders and Seekspan storage. Android opens the system tree picker. Choose a local folder in device storage, select **Use this folder** and allow access. Seekspan persists read access only.
 2. Indexing starts immediately. Watch files found and prepared. Navigate to other screens freely. **Cancel scan** is available until finalization. A complete refresh replaces that folder's published metadata atomically.
-3. Open **Search** or press **F3** in the app. Type part of a filename. Characters such as `%` and `_` are literal. ASCII letter case is ignored. Use **All folders** to choose a folder and **Extension** for a suffix such as `txt` or **No extension**. Filters require a nonblank name query. **Load more** requests another 50 results.
+3. Open **Search** or press **F3** in the app. Type part of a filename. Characters such as `%` and `_` are literal. ASCII letter case is ignored. Use **All folders** to choose a folder and **Extension** for a suffix such as `txt` or **No extension**. Filters require a nonblank query. **Load more** requests another 50 results.
 4. Use **Refresh** after changing files. Cancelled, failed or interrupted scans retain the last successful metadata. A result does not verify current access or existence. If publication is unconfirmed, reopen Seekspan to check the recovered state. If access is lost, restore the folder or grant before retrying.
 5. To forget a folder, choose its trash icon and **Remove folder**. This deletes its indexed metadata before cleaning up the registration’s Android claim. Files stay on disk. Removing and adding a folder again requires a fresh index.
 
@@ -85,11 +85,21 @@ A [separate diagnostic fixture](docs/TESTING.md#peer-foundation) can advertise a
 
 Availability is checked when the page loads. Use **Refresh permissions** to check again. A missing folder or lost local permission suspends eligibility while preserving your saved choice and local history. When access returns, that choice can apply again. Networking starts off. See [how access is checked](docs/adr/0010-peer-root-sharing.md).
 
+## Find text in images
+
+1. Scan the intended folder in **My folders**. For older Windows indexes refresh first. Use local NTFS or Android 10+ system local storage.
+2. Open **Settings → Image text**. Select the folders to read and enable **Read image text**. Keep the app visible. Tesseract reads English locally without downloads. The index and previously recognized text remain searchable when paused.
+3. Search for a literal phrase such as **Operating Systems**. Image search needs at least three characters, up to 120 UTF-16 units. File names rank first. Image-only matches show a highlighted excerpt. Refresh folders after changes.
+4. For remote results update both apps. In **Devices → Manage shared folders**, allow searches and separately confirm **Allow image text searches** for the intended peer and folder. This permits excerpts even without download permission. Disable the image permission to stop sharing snippets.
+5. Use **Retry failures** after restoring access or **Rebuild** to read again. Deselect a folder or choose **Remove all image text** to purge the corresponding text and image sharing permissions. Original files and file name searches remain intact.
+
+JPEG, PNG, BMP, WebP and basic uncompressed TIFF are supported within [limits](docs/ARCHITECTURE.md#offline-image-text). HEIC, HEIF and compressed TIFF are excluded. Check progress and failure categories in Settings. Recognition can be wrong or incomplete. The local index is unencrypted. Earlier disclosures, backups and deleted pages can remain.
+
 ## Search across devices
 
 1. [Index a folder](#search-a-local-folder), [pair the devices](#pair-two-devices) and [turn on Allow searches](#configure-folder-sharing) on the device holding the files. Repeat sharing on the opposite device for two-way search. A peer can enumerate the names in any shared index through repeated queries.
 2. Keep both apps visible with **Devices → Connect nearby devices** on. After a restart, turn it back on explicitly. If discovery is slow, open **Advanced settings** and select the peer address or use **Enter address**, then **Check** for the correct device. Repeat Check if the address changes.
-3. Open **Search**. Select **This device → All available devices** for local and remote results, or pick one trusted device by its fingerprint prefix. Selection sends the current filename and extension to the selected peers. Further edits send after a 250 ms pause. Choose **This device** before typing private terms. Leaving Search also resets remote scope.
+3. Open **Search**. Select **This device → All available devices** for local and remote results, or pick one trusted device by its fingerprint prefix. Selection sends the current query and extension to the selected peers. Further edits send after a 250 ms pause. Choose **This device** before typing private terms. Leaving Search also resets remote scope.
 4. Try a nonblank filename fragment. Extension applies across devices. Folder selection is local only. Read the device status alongside each result. **Search unavailable** can mean there is no effective grant. Check sharing, storage access and indexing at the owner. A saved device is not evidence of reachability.
 5. **Load more per device** adds a page from each unfinished source. Results can move as more pages arrive. At 100 per source narrow the search. **Search again** restarts after a changed index, expired page or partial response. Clearing the field stops waiting and clears results.
 

@@ -1,4 +1,13 @@
-enum FilenameMatch { exact, prefix, substring }
+enum FilenameMatch { exact, prefix, substring, imageText }
+
+final unsafeSnippet = RegExp(
+  r'[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]',
+);
+
+bool imageQuery(String term) =>
+    term.length <= 120 &&
+    term.runes.length >= 3 &&
+    !unsafeSnippet.hasMatch(term);
 
 String foldName(String value) =>
     value.replaceAllMapped(RegExp('[A-Z]'), (match) => match[0]!.toLowerCase());

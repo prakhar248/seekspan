@@ -89,6 +89,22 @@ class FilenameSearchController extends ChangeNotifier {
     extension: extension,
   ), debounce: true);
 
+  /// Requery the owner snapshot without sending keystrokes to peers again.
+  void imageTextChanged() {
+    if (_disposed ||
+        _scope.text.trim().isEmpty ||
+        _timer?.isActive == true ||
+        federation?.includesLocal == false) {
+      return;
+    }
+    _generation++;
+    _rows.clear();
+    _next = null;
+    _loading = true;
+    _update();
+    _enqueue();
+  }
+
   void indexChanged({String? removedId}) {
     if (removedId != null && _scope.rootId == removedId) {
       filterRoot(null);

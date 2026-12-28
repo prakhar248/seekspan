@@ -18,7 +18,7 @@ class SeekspanApp extends StatefulWidget {
   State<SeekspanApp> createState() => _SeekspanAppState();
 }
 
-class _SeekspanAppState extends State<SeekspanApp> {
+class _SeekspanAppState extends State<SeekspanApp> with WidgetsBindingObserver {
   bool _addFirstFolder = false;
   ThemeMode _themeMode = ThemeMode.system;
   late Future<AppServices> _opening;
@@ -28,19 +28,38 @@ class _SeekspanAppState extends State<SeekspanApp> {
   void initState() {
     super.initState();
     _opening = widget.initialize();
+    WidgetsBinding.instance.addObserver(this);
     _lifecycle = AppLifecycleListener(
       onExitRequested: () async {
         await _shutdown();
         return AppExitResponse.exit;
       },
       onHide: () => unawaited(_hide()),
+      onShow: () => unawaited(_show()),
       onDetach: () => unawaited(_shutdown()),
     );
   }
 
+  @override
+  void didHaveMemoryPressure() {
+    unawaited(
+      _opening.then<void>((s) => s.ocr?.memoryPressure(), onError: (_) {}),
+    );
+  }
+
+  Future<void> _show() async {
+    try {
+      (await _opening).ocr?.visible(true);
+    } catch (_) {
+      // No active services after a startup failure.
+    }
+  }
+
   Future<void> _hide() async {
     try {
-      await (await _opening).devices?.disable();
+      final services = await _opening;
+      services.ocr?.visible(false);
+      await services.devices?.disable();
     } catch (_) {
       // Startup failures have no active listeners.
     }
@@ -56,6 +75,7 @@ class _SeekspanAppState extends State<SeekspanApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _lifecycle.dispose();
     unawaited(_shutdown());
     super.dispose();

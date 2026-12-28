@@ -4,6 +4,10 @@
 
 Seekspan implements local indexing, manual and QR pairing, authenticated connectivity checks, live filename search and verified single-file retrieval on Windows and Android. There is no supported product release. Reports may concern the current repository or a design flaw in the proposed peer protocol. Identify which one the report affects so the maintainer can update the code or design accordingly.
 
+## Image text
+
+Image text is opt-in per root. A filename grant alone does not authorize excerpts. Granting image search can reveal document contents through repeated queries without downloading the file. Keep untrusted images out of indexed folders. Decoders and Tesseract execute inside the application process. The SQLite database, WAL and backups can contain plaintext. See [OCR risks and cleanup](docs/THREAT_MODEL.md#image-text).
+
 ## Report a concern privately
 
 Use **Report a vulnerability** in the repository's GitHub security area if the button is available. If the repository has no private reporting button, open a public issue containing only a request for a private contact channel. Wait for that channel before sending sensitive details. [GitHub private reporting guide](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately)

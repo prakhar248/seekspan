@@ -8,6 +8,7 @@ import '../../indexing/presentation/index_controller.dart';
 import '../application/federated_search_coordinator.dart';
 import '../../transfers/application/transfer_coordinator.dart';
 import '../../transfers/data/transfer_storage.dart';
+import '../../../core/filename.dart';
 import 'filename_search_controller.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -96,6 +97,7 @@ class SearchScreenState extends State<SearchScreen> {
                     final root = widget.index.folders[row.local?.rootId];
                     return _ResultRow(
                       row: row,
+                      term: search.scope.text.trim(),
                       transfers: widget.transfers,
                       showTransfers: widget.showTransfers,
                       key: ValueKey((row.source, row.id)),
@@ -268,7 +270,7 @@ class SearchScreenState extends State<SearchScreen> {
           enableSuggestions: false,
           enableIMEPersonalizedLearning: false,
           decoration: InputDecoration(
-            labelText: 'File name',
+            labelText: 'File name or image text',
             prefixIcon: const Icon(Icons.search),
             suffixIcon: search.scope.text.isNotEmpty
                 ? IconButton(
@@ -405,7 +407,7 @@ class SearchScreenState extends State<SearchScreen> {
         children: [
           if (search.error case final error?) Text(error),
           if (search.scope.text.trim().isEmpty)
-            const Text('Type part of a filename.')
+            const Text('Type a file name or indexed image text.')
           else if (search.visibleCount == 0)
             Text(
               f.partial || search.error != null
@@ -482,7 +484,7 @@ class SearchScreenState extends State<SearchScreen> {
       return const EmptyState(
         icon: Icons.manage_search,
         title: 'Find a file',
-        description: 'Type part of a filename to search your folders.',
+        description: 'Search file names or indexed image text.',
       );
     }
     if (search.length == 0) {
@@ -643,6 +645,7 @@ class _ResultRow extends StatelessWidget {
   const _ResultRow({
     super.key,
     required this.row,
+    required this.term,
     this.transfers,
     this.showTransfers,
     required this.folder,
@@ -650,6 +653,39 @@ class _ResultRow extends StatelessWidget {
     required this.wide,
   });
   final ResultView row;
+  final String term;
+  Widget _snippet(ThemeData theme, String text) {
+    final start = foldName(text).indexOf(foldName(term));
+    if (start < 0) return const SizedBox.shrink();
+    final end = start + term.length;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: 'Image text · ',
+              style: TextStyle(
+                color: theme.colorScheme.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            TextSpan(text: text.substring(0, start)),
+            TextSpan(
+              text: text.substring(start, end),
+              style: TextStyle(
+                color: theme.colorScheme.onTertiaryContainer,
+                backgroundColor: theme.colorScheme.tertiaryContainer,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            TextSpan(text: text.substring(end)),
+          ],
+        ),
+      ),
+    );
+  }
+
   final TransferCoordinator? transfers;
   final VoidCallback? showTransfers;
   final String folder;
@@ -739,6 +775,7 @@ class _ResultRow extends StatelessWidget {
                         Text('$type · $size'),
                         Text('Modified $time'),
                       ],
+                      if (row.snippet case final text?) _snippet(theme, text),
                       if (row.local == null && transfers != null)
                         if (row.reference == null ||
                             !safeDownloadName(row.name))

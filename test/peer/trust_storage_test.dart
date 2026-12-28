@@ -49,7 +49,7 @@ PRAGMA user_version=3;
     () async {
       legacy().close();
       final db = await open();
-      expect(db.capabilities.schemaVersion, 6);
+      expect(db.capabilities.schemaVersion, 7);
       final hit = (await LocalSearchRepository(db).search('preserved'))
           .results
           .single;
@@ -95,7 +95,7 @@ PRAGMA user_version=3;
         .toList();
     fixture.close();
     final db = await open();
-    expect(db.capabilities.schemaVersion, 6);
+    expect(db.capabilities.schemaVersion, 7);
     expect(
       await db.select('SELECT * FROM peer_trust ORDER BY device_id'),
       before,

@@ -2,6 +2,10 @@
 
 **21 December 2026 — proceed with internal preparation only. Hold candidate sign-off and public distribution.** The follow-up on fix/release-readiness started at clean 3d46d3786ba3ef7dadf952298c76ac3d6c769b8b, merge #16. The [finding register](SECURITY_AUDIT.md#findings-register) separates the corrected search race from the still unexplained physical interruption. See the [new trials](TESTING.md#release-closure) and the [prior external permission experiment](SECURITY_AUDIT.md#android-grant-loss).
 
+## Image text gate
+
+The OCR extension introduces schema 7, native code, trained data, an opt-in content permission and a versioned search profile. Require the [OCR acceptance run](TESTING.md#image-text) in both directions. Check source pins, license texts, the model digest, release identities, migration and low-resource behavior. Keep the earlier signing, platform, supply chain and transfer gates open.
+
 ## Milestone 15.2
 
 The clean starting revision was merge #17 at 4764ae1 on the new local branch chore/release-preparation. The [internal package guide](INTERNAL_RELEASE.md) covers the proposed version map, branding, prerequisites, validation and distribution choices. [Current checks](TESTING.md#internal-release-preparation) passed locally with 433 Flutter tests, two skips and 36 Android instrumentation tests. There is an unsigned Windows ZIP and a development-signed ARM64 APK for isolated evaluation. Neither is a candidate for public distribution. All outstanding gates below remain open.

@@ -14,6 +14,7 @@ WIN = ROOT / "build/windows/x64/runner/Release"
 APK = ROOT / "build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
 DOCS = {"docs/PRIVACY.txt", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES.txt"}
 ASSETS = DOCS | {
+    "docs/brand/seekspan-mark.png", "assets/ocr/eng.traineddata",
     "AssetManifest.bin", "FontManifest.json", "NativeAssetsManifest.json",
     "NOTICES.Z", "fonts/MaterialIcons-Regular.otf",
     "packages/cupertino_icons/assets/CupertinoIcons.ttf",
@@ -21,12 +22,12 @@ ASSETS = DOCS | {
     "shaders/ink_sparkle.frag", "shaders/stretch_effect.frag",
 }
 WINDOWS = {
-    "seekspan.exe", "flutter_windows.dll", "sqlite3.dll", "dartjni.dll",
+    "seekspan.exe", "seekspan_ocr.dll", "flutter_windows.dll", "sqlite3.dll", "dartjni.dll",
     "data/app.so", "data/icudtl.dat",
 } | {"data/flutter_assets/" + path for path in ASSETS}
 ANDROID = {"lib/arm64-v8a/lib" + name + ".so" for name in (
     "app", "flutter", "dartjni", "sqlite3", "image_processing_util_jni",
-    "surface_util_jni",
+    "surface_util_jni", "seekspan_ocr",
 )} | {"assets/flutter_assets/" + path for path in ASSETS} | {
     "assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm",
 }
@@ -53,7 +54,10 @@ def check_payload(data):
     check(not re.search(rb"-----BEGIN (?:ENCRYPTED |RSA |EC |OPENSSH )?PRIVATE KEY-----\s", data)
           and b"SQLite format 3\x00" != data[:16]
           and b"com.seekspan.prep152check" not in data
-          and b"com.seekspan.closure3d46" not in data,
+          and b"com.seekspan.closure3d46" not in data
+          and b"SeekspanOcr PASS" not in data
+          and b"com.seekspan.offline8741" not in data
+          and b"com.seekspan.ocrfixture8741" not in data,
           "Possible key, fixture or database in package")
 
 
@@ -117,6 +121,9 @@ def verify_assets(read):
         check(read(doc) == (ROOT / doc).read_bytes(), f"Stale document {doc}")
     notices = gzip.decompress(read("NOTICES.Z"))
     check(b"Flutter" in notices and b"sqlite3" in notices, "Missing Flutter notices")
+    check(hashlib.sha256(read("assets/ocr/eng.traineddata")).hexdigest() ==
+          "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+          "Unexpected OCR model")
     return notices
 
 

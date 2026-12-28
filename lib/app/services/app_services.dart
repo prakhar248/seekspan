@@ -1,4 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
+
+import '../../features/ocr/application/ocr_controller.dart';
+import '../../features/ocr/data/image_source.dart';
+import '../../features/ocr/data/ocr_repository.dart';
+import '../../features/ocr/data/tesseract.dart';
 
 import '../../features/transfers/application/transfer_coordinator.dart';
 import '../../features/transfers/data/transfer_storage.dart';
@@ -32,6 +39,7 @@ class AppServices {
   }
   IntroductionPreference? pendingIntroduction;
   TransferCoordinator? transfers;
+  OcrController? ocr;
   SharingService? _sharing;
   SharingService? get sharing => _sharing;
   DevicesController? _devices;
@@ -160,6 +168,20 @@ class AppServices {
       );
       services.sharing!.onInvalidated = transfers.invalidateSource;
       engine.onAccessInvalidated = transfers.invalidateSource;
+      final ocr = services.ocr = OcrController(
+        OcrRepository(db),
+        Tesseract.new,
+        verifiedImages(
+          () => Platform.isAndroid
+              ? AndroidStorage(images: true)
+              : WindowsStorage(engine.protectedPaths),
+        ),
+        engine.imageAccess,
+        changed: search.imageTextChanged,
+        invalidate: services.sharing!.invalidateImageAccess,
+      );
+      index.addListener(() => ocr.indexing(index.busy || index.needsRelease));
+      ocr.indexing(index.needsRelease);
       return services;
     } catch (_) {
       try {
@@ -173,6 +195,7 @@ class AppServices {
 
   Future<void> close() => _closing ??= _close();
   Future<void> _close() async {
+    final ocrDone = ocr?.close();
     search.dispose();
     index.dispose();
     try {
@@ -182,6 +205,7 @@ class AppServices {
       await draining;
       await transfersDone;
     } finally {
+      await ocrDone;
       await identity.close();
       await _shutdown();
     }

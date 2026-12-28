@@ -2,6 +2,16 @@
 
 **Status — design for review.** The application has a transactional metadata index and Windows and Android scanners. The shell implements pairing, connectivity checks and local sharing configuration. Live remote filename search is implemented. [Verified retrieval](adr/0012-verified-retrieval.md) is implemented with the limitations below. The message formats and identity rules are in the [peer protocol](PROTOCOL.md).
 
+## Image text
+
+Opting in gives the application read access to image contents under the existing registration. Never index personal material for testing. An image can contain IDs, credentials, addresses or other sensitive information even when its basename looks harmless. OCR plaintext and searchable trigrams reside in SQLite. The database is unencrypted. Deleting rows makes them unavailable to normal search. Free pages, WAL, backups, crash dumps, native buffers and recipients may retain data. No secure erase or confidentiality against the local account is promised.
+
+Only an authenticated live grant with separate image search consent may return excerpts. Search-only permission with this extra consent can reconstruct substantial text over repeated queries. A parent grant includes its indexed descendants. Revocation stops subsequent disclosure, without recalling submissions. Never log text, paths, image data or provider exceptions. Treat controls, visual lookalikes and OCR errors as untrusted. No markup, links or executable interpretation of excerpts.
+
+[Input limits](ARCHITECTURE.md#offline-image-text), one active job, guarded handles, provider lease and bounded retries reduce abuse. External permission changes can race checks. A change with identical metadata may escape detection. Historical OCR follows successful publication, including retention after incomplete refreshes unless loss of root authorization is detected. Recheck or remove folders after permission changes. Scoped search always probes access. FTS growth can exhaust storage and common terms can be expensive. Keep free space for the WAL. Rebuild and deletion can occupy the database worker.
+
+Flutter codecs, native Leptonica and Tesseract share the process. An isolate improves responsiveness but cannot contain native memory faults. Some codecs allocate at source size before scaling. Pixel and byte limits and an advisory recognition deadline do not provide a hard CPU, memory or wall time guarantee. Repeated process death can quarantine work after restart. Review upstream security fixes, fuzz inputs in an isolated test environment and consider process isolation before hostile-source use.
+
 ## Verified retrieval
 
 An authorized searcher can enumerate names. Only a live retrieval grant for that registration can release contents. Search references may be copied and requests replayed. Resolve ID, peer relationship, revision and both capabilities again. Error bodies hide existence, but timing, availability and traffic lengths can still leak information. Application-controlled changes fence each TLS write. Previously sent data stays with the peer. OS changes can race a probe. See [the admission policy](adr/0012-verified-retrieval.md).

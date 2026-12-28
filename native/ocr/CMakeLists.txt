@@ -1,0 +1,60 @@
+cmake_minimum_required(VERSION 3.20)
+project(seekspan_ocr VERSION 5.5.6 LANGUAGES C CXX)
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
+# Bound Ninja on the shared Flutter/Gradle build host.
+if(CMAKE_GENERATOR MATCHES "Ninja")
+  set_property(GLOBAL APPEND PROPERTY JOB_POOLS seekspan_compile=4)
+  set(CMAKE_JOB_POOL_COMPILE seekspan_compile)
+endif()
+include(FetchContent)
+
+# Only compile the library sources. No discovery of host codecs, downloader,
+# OpenMP, training tools, command line programs or system Tesseract.
+FetchContent_Declare(lept
+  URL https://codeload.github.com/DanBloomberg/leptonica/tar.gz/refs/tags/1.87.0
+  URL_HASH SHA256=fa2b40c5caea96d1bb93a97486262aed8731b69ce25a84a6bf5d25323e33f631
+  TLS_VERIFY ON SOURCE_SUBDIR unused)
+FetchContent_Declare(tess
+  URL https://codeload.github.com/tesseract-ocr/tesseract/tar.gz/refs/tags/5.5.6
+  URL_HASH SHA256=0344a7f4dee60cb59aa3898537db71e704657e7ed5d1ab3d4abf21f15c8a6cdd
+  TLS_VERIFY ON SOURCE_SUBDIR unused)
+FetchContent_MakeAvailable(lept tess)
+set(APPLE_UNIVERSAL_BUILD 0)
+set(ENDIANNESS L_LITTLE_ENDIAN)
+configure_file("${lept_SOURCE_DIR}/src/endianness.h.in" endianness.h @ONLY)
+file(GLOB lept_files "${lept_SOURCE_DIR}/src/*.c")
+add_library(ocr_lept STATIC ${lept_files})
+set_target_properties(ocr_lept PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+target_compile_definitions(ocr_lept PUBLIC HAVE_LIBJPEG=0 HAVE_LIBPNG=0 HAVE_LIBTIFF=0 HAVE_LIBZ=0 NO_CONSOLE_IO)
+target_include_directories(ocr_lept PUBLIC "${CMAKE_CURRENT_BINARY_DIR}" "${lept_SOURCE_DIR}/src")
+
+set(GENERIC_MAJOR_VERSION ${PROJECT_VERSION_MAJOR})
+set(GENERIC_MINOR_VERSION ${PROJECT_VERSION_MINOR})
+set(GENERIC_MICRO_VERSION ${PROJECT_VERSION_PATCH})
+set(PACKAGE_VERSION ${PROJECT_VERSION})
+configure_file("${tess_SOURCE_DIR}/include/tesseract/version.h.in" tesseract/version.h @ONLY)
+include("${tess_SOURCE_DIR}/cmake/SourceLists.cmake")
+list(REMOVE_ITEM TESSERACT_SRC_CORE ${TESSERACT_SRC_LEGACY})
+set(sources ${TESSERACT_SRC_CORE} ${TESSERACT_SRC_ARCH})
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+  list(APPEND sources ${TESSERACT_SRC_ARCH_NEON} src/arch/intsimdmatrixi8mm.cpp)
+  add_compile_definitions(HAVE_NEON)
+endif()
+list(TRANSFORM sources PREPEND "${tess_SOURCE_DIR}/")
+add_library(seekspan_ocr SHARED bridge.cpp ${sources})
+target_compile_features(seekspan_ocr PRIVATE cxx_std_17)
+target_include_directories(seekspan_ocr PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${tess_SOURCE_DIR}/include")
+foreach(module api arch ccmain ccstruct ccutil classify cutil dict lstm textord viewer wordrec)
+  target_include_directories(seekspan_ocr PRIVATE "${tess_SOURCE_DIR}/src/${module}")
+endforeach()
+target_compile_definitions(seekspan_ocr PRIVATE DISABLED_LEGACY_ENGINE GRAPHICS_DISABLED FAST_FLOAT)
+target_link_libraries(seekspan_ocr PRIVATE ocr_lept)
+set_target_properties(seekspan_ocr PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+if(MSVC)
+  add_compile_definitions(NOMINMAX _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
+  target_compile_options(seekspan_ocr PRIVATE /bigobj /utf-8 /EHsc /MP4)
+  target_compile_options(ocr_lept PRIVATE /MP4)
+  target_link_libraries(seekspan_ocr PRIVATE gdi32 user32 ws2_32)
+endif()

@@ -26,6 +26,8 @@ Use generated fixtures and separate app identities to exercise both allowed and 
 
 ## Outside v0.1.0
 
+An opt-in [image OCR extension](ARCHITECTURE.md#offline-image-text) now exists on the feature branch. It is separate from the original MVP release scope.
+
 - **Search and indexing** — AI or LLM integration, semantic search, vector databases, OCR and document content extraction.
 - **Peer availability** — offline peer metadata synchronization, persistent background availability, remote internet connectivity, NAT traversal and relays.
 - **Transfer and infrastructure** — resumable transfers, centralized backend infrastructure and cloud-based user authentication.

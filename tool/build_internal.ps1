@@ -18,6 +18,7 @@ try {
     flutter test --no-pub -j 2
     python -m unittest discover -s tool -p test_package_internal.py
     flutter build windows --release --no-pub
+    flutter test --no-pub --dart-define=OCR_LIBRARY=build/windows/x64/runner/Release/seekspan_ocr.dll test/ocr/native_test.dart
     # Generate local.properties and the ignored Gradle launcher on fresh workers.
     # This intermediate APK may include other JNI ABIs. Never stage it.
     flutter build apk --release --target-platform android-arm64 --no-pub

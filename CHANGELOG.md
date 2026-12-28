@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added opt-in offline English image recognition on Windows x64 and Android ARM64, searchable through the existing local and live peer results. Schema 7 adds resumable work, a trigram FTS5 index and separate per-peer image text consent. Update both apps before using extended searches.
+- Added progress, pause, retry, rebuild and removal in Settings, in-memory Tesseract packaging, synthetic native fixtures and a Windows benchmark.
+
 - Applied the Seekspan search-and-connection mark to launcher icons, startup, desktop navigation, onboarding, About and the README.
 
 - Refined the light and dark interface with illustrated onboarding, direct setup actions, clearer file sources and device cards.

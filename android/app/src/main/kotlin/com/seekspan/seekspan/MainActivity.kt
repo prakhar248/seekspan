@@ -8,6 +8,7 @@ import io.flutter.plugin.common.MethodChannel
 import com.seekspan.seekspan.credentials.CredentialChannel
 import com.seekspan.seekspan.storage.SafChannelHandler
 import com.seekspan.seekspan.storage.TransferChannel
+import com.seekspan.seekspan.storage.ImageSourceChannel
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 
@@ -60,6 +61,9 @@ class MainActivity : FlutterFragmentActivity() {
         }
         if (!flutterEngine.plugins.has(TransferChannel::class.java)) {
             flutterEngine.plugins.add(TransferChannel())
+        }
+        if (!flutterEngine.plugins.has(ImageSourceChannel::class.java)) {
+            flutterEngine.plugins.add(ImageSourceChannel())
         }
         if (!flutterEngine.plugins.has(SafChannelHandler::class.java)) {
             flutterEngine.plugins.add(SafChannelHandler())

@@ -27,7 +27,25 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DANDROID_STL=c++_static")
+                // Match the requested Flutter target even when Gradle also
+                // packages other plugins' prebuilt JNI dependencies.
+                val abis = mapOf("android-arm64" to "arm64-v8a",
+                    "android-arm" to "armeabi-v7a", "android-x64" to "x86_64")
+                val targets = project.findProperty("target-platform")?.toString()
+                abiFilters += targets?.split(",")?.mapNotNull { abis[it] } ?: abis.values
+            }
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("../../native/ocr/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     buildTypes {

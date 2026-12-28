@@ -53,8 +53,12 @@ class _SharingScreenState extends State<SharingScreen> {
   Future<void> _change(FolderPolicy? folder, Grant grant) async {
     final page = _page!;
     if (_busy) return;
-    final retrieval = grant == Grant.searchAndRetrieve;
-    if (folder == null || grant.index > folder.grant.index) {
+    final retrieval = grant.downloads && !(folder?.grant.downloads ?? false);
+    final images = grant.images && !(folder?.grant.images ?? false);
+    if (folder == null ||
+        retrieval ||
+        images ||
+        folder.grant == Grant.none && grant != Grant.none) {
       final approved = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -62,6 +66,8 @@ class _SharingScreenState extends State<SharingScreen> {
           title: Text(
             folder == null
                 ? 'Stop all sharing?'
+                : images
+                ? 'Allow image text searches?'
                 : retrieval
                 ? 'Allow downloads?'
                 : 'Allow searches?',
@@ -75,7 +81,11 @@ class _SharingScreenState extends State<SharingScreen> {
                       'Check the folder ID in My folders before sharing. '
                       'This includes scanned subfolders.\n\n'
                       'While networking is on, ${widget.peer.displayName} can '
-                      '${retrieval ? 'search file names and download copies to read actual file contents' : 'see file names, sizes and dates without downloading files'}.',
+                      '${images
+                          ? 'find current and future indexed image text and retain snippets, even without download permission. Repeated searches could reveal sensitive contents'
+                          : retrieval
+                          ? 'search file names and download copies to read actual file contents'
+                          : 'see file names, sizes and dates without downloading files'}.',
           ),
           actions: [
             TextButton(
@@ -87,6 +97,8 @@ class _SharingScreenState extends State<SharingScreen> {
               child: Text(
                 folder == null
                     ? 'Withdraw'
+                    : images
+                    ? 'Allow image text'
                     : retrieval
                     ? 'Allow download'
                     : 'Allow search',
@@ -272,7 +284,7 @@ class _SharingScreenState extends State<SharingScreen> {
 
   Widget _folder(FolderPolicy folder, int count) {
     final search = folder.grant != Grant.none;
-    final retrieve = folder.grant == Grant.searchAndRetrieve;
+    final retrieve = folder.grant.downloads;
     return Card(
       margin: const EdgeInsets.only(top: 12),
       child: Padding(
@@ -298,7 +310,7 @@ class _SharingScreenState extends State<SharingScreen> {
               contentPadding: EdgeInsets.zero,
               title: const Text('Allow searches'),
               subtitle: const Text(
-                'Show file names, sizes and dates. Turning this off also stops downloads from this folder.',
+                'Show file names, sizes and dates. Turning this off also stops image text searches and downloads from this folder.',
               ),
               value: search,
               onChanged:
@@ -322,9 +334,27 @@ class _SharingScreenState extends State<SharingScreen> {
                   ? null
                   : (value) => _change(
                       folder,
-                      value ? Grant.searchAndRetrieve : Grant.search,
+                      Grant.permissions(
+                        images: folder.grant.images,
+                        downloads: value,
+                      ),
                     ),
             ),
+            if (search)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Allow image text searches'),
+                subtitle: const Text(
+                  'Share matching snippets from this folder. Enable local recognition in Settings.',
+                ),
+                value: folder.grant.images,
+                onChanged: _busy || (!folder.grant.images && !folder.available)
+                    ? null
+                    : (value) => _change(
+                        folder,
+                        Grant.permissions(images: value, downloads: retrieve),
+                      ),
+              ),
           ],
         ),
       ),

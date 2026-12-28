@@ -15,10 +15,12 @@ final class LocalSearchResult {
     required this.rootStatus,
     required this.match,
     this.canRetrieve = false,
+    this.snippet,
   });
 
   final String fileId;
   final bool canRetrieve;
+  final String? snippet;
   final String rootId;
   final String name;
   final String extension;

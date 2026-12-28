@@ -54,6 +54,7 @@ final class ResultView {
       extension = row.extension,
       size = row.sizeBytes,
       modified = row.modifiedAt,
+      snippet = row.snippet,
       match = row.match;
   ResultView.remote(SourcePage page, SearchHit row)
     : reference = row.reference,
@@ -68,9 +69,10 @@ final class ResultView {
       modified = row.modifiedMs == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(row.modifiedMs!, isUtc: true),
+      snippet = row.snippet,
       match = row.match;
   final LocalSearchResult? local;
-  final String? reference;
+  final String? reference, snippet;
   final String label, source, name, folded, id, extension;
   final int? size;
   final DateTime? modified;
@@ -185,6 +187,7 @@ final class FederatedSearchCoordinator {
             scope.text,
             extension: scope.extension,
             cursor: page._next,
+            imageText: imageQuery(scope.text.trim()),
           );
           final reply = await network
               .requestPage(page.id, req, call)

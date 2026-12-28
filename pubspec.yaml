@@ -67,6 +67,7 @@ flutter:
 
   assets:
     - docs/brand/seekspan-mark.png
+    - assets/ocr/eng.traineddata
     - docs/PRIVACY.txt
     - THIRD_PARTY_NOTICES.md
     - THIRD_PARTY_LICENSES.txt

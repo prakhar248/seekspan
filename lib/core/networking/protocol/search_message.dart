@@ -49,6 +49,7 @@ final class SearchRequest {
     this.extension,
     this.limit = maxRows,
     this.cursor,
+    this.imageText = false,
   }) {
     _require(
       _valid(text, 1536) &&
@@ -66,11 +67,19 @@ final class SearchRequest {
   final String text;
   final String? extension, cursor;
   final int limit;
-  String encode() => jsonEncode([text, extension, limit, cursor]);
+  final bool imageText;
+  String encode() =>
+      jsonEncode([text, extension, limit, cursor, if (imageText) 'ocr1']);
 
   static SearchRequest parse(String body) => _parse(body, maxBytes, (a) {
-    _require(a.length == 4);
-    return SearchRequest(a[0], extension: a[1], limit: a[2], cursor: a[3]);
+    _require(a.length == 4 || (a.length == 5 && a[4] == 'ocr1'));
+    return SearchRequest(
+      a[0],
+      extension: a[1],
+      limit: a[2],
+      cursor: a[3],
+      imageText: a.length == 5,
+    );
   });
 }
 
@@ -84,6 +93,7 @@ final class SearchHit {
     this.modifiedMs,
     SearchRequest request, {
     this.reference,
+    this.snippet,
   }) : extension = finalExtension(name),
        folded = foldName(name) {
     final term = foldName(request.text.trim());
@@ -92,6 +102,7 @@ final class SearchHit {
           (reference == null || _handle.hasMatch(reference!)) &&
           _valid(name, 1536) &&
           !_unsafe.hasMatch(name) &&
+          !unsafeSnippet.hasMatch(name) &&
           name != '.' &&
           name != '..' &&
           (size == null || size! >= 0) &&
@@ -100,16 +111,26 @@ final class SearchHit {
                   modifiedMs! <= 8640000000000000)) &&
           (request.extension == null ||
               normalizeExtension(request.extension) == extension) &&
-          folded.contains(term),
+          (snippet == null
+              ? folded.contains(term)
+              : request.imageText &&
+                    imageQuery(term) &&
+                    !folded.contains(term) &&
+                    _valid(snippet!, 640) &&
+                    snippet!.runes.length <= 160 &&
+                    !unsafeSnippet.hasMatch(snippet!) &&
+                    foldName(snippet!).contains(term)),
     );
-    match = folded == term
+    match = snippet != null
+        ? FilenameMatch.imageText
+        : folded == term
         ? FilenameMatch.exact
         : folded.startsWith(term)
         ? FilenameMatch.prefix
         : FilenameMatch.substring;
   }
   final String id, name, extension, folded;
-  final String? reference;
+  final String? reference, snippet;
   final int? size, modifiedMs;
   late final FilenameMatch match;
 
@@ -118,7 +139,8 @@ final class SearchHit {
     name,
     size,
     modifiedMs,
-    if (reference != null) reference,
+    if (reference != null || snippet != null) reference,
+    if (snippet != null) snippet,
   ];
 
   int compare(SearchHit other) {
@@ -161,7 +183,9 @@ final class SearchReply {
         for (final row in rows) {
           _require(
             row is List &&
-                (row.length == 4 || (row.length == 5 && row[4] is String)),
+                (row.length == 4 ||
+                    (row.length == 5 && row[4] is String) ||
+                    (row.length == 6 && row[5] is String)),
           );
           final hit = SearchHit(
             row[0],
@@ -169,7 +193,8 @@ final class SearchReply {
             row[2],
             row[3],
             request,
-            reference: row.length == 5 ? row[4] : null,
+            reference: row.length >= 5 ? row[4] : null,
+            snippet: row.length == 6 ? row[5] : null,
           );
           _require(
             seen.add(hit.id) && (hits.isEmpty || hits.last.compare(hit) < 0),

@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/widgets/feature_page.dart';
 import '../../../core/widgets/seekspan_mark.dart';
 import '../../../app/navigation/introduction.dart';
+import '../../indexing/presentation/index_controller.dart';
+import '../../ocr/application/ocr_controller.dart';
+import '../../ocr/presentation/ocr_screen.dart';
 
 // Checked against pubspec.yaml in the release metadata test.
 const seekspanVersion = '1.0.0+1';
@@ -10,10 +13,14 @@ const seekspanVersion = '1.0.0+1';
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
     super.key,
+    this.ocr,
+    this.index,
     required this.themeMode,
     required this.onThemeModeChanged,
   });
 
+  final OcrController? ocr;
+  final IndexController? index;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
 
@@ -42,6 +49,25 @@ class SettingsScreen extends StatelessWidget {
             ],
           ),
         ),
+        if (index != null)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.image_search_outlined),
+            title: const Text('Image text'),
+            subtitle: Text(
+              ocr == null
+                  ? 'Requires Android 10 or later.'
+                  : 'Offline recognition and searchable folders',
+            ),
+            trailing: ocr == null ? null : const Icon(Icons.chevron_right),
+            onTap: ocr == null
+                ? null
+                : () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => OcrScreen(ocr!, index!),
+                    ),
+                  ),
+          ),
         const Divider(height: 36),
         Semantics(
           header: true,

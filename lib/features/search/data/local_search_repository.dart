@@ -18,7 +18,7 @@ final class LocalSearchRepository {
     int limit = 50,
     SearchCursor? after,
     int requestId = 0,
-  }) => _search(text, extension, rootId, limit, after, requestId, null);
+  }) => _search(text, extension, rootId, limit, after, requestId, null, true);
 
   /// Empty scope never falls through to an owner query.
   Future<List<LocalSearchResult>> searchScoped(
@@ -45,6 +45,7 @@ final class LocalSearchRepository {
     String? rootId,
     int limit = 50,
     SearchCursor? after,
+    bool imageText = false,
   }) async {
     if (decision is! Allowed ||
         decision.capability != Capability.searchMetadata ||
@@ -63,6 +64,7 @@ final class LocalSearchRepository {
       after,
       0,
       decision,
+      imageText,
     );
     return await decision.revalidate() && decision.current ? page : null;
   }
@@ -75,6 +77,7 @@ final class LocalSearchRepository {
     SearchCursor? after,
     int requestId,
     Allowed? access,
+    bool imageText,
   ) async {
     DatabaseService.validatePageLimit(limit);
     _validateText(text);
@@ -116,7 +119,18 @@ final class LocalSearchRepository {
         ? ''
         : 'AND (folded,id) > (${bind(after.foldedName)},${bind(after.fileId)})';
     final continuingSubstring = after?.match == FilenameMatch.substring;
+    final continuingImages = after?.match == FilenameMatch.imageText;
     final n = bind(limit + 1);
+    final includeText = imageText && imageQuery(term);
+    // Quote the whole trigram phrase, then verify the exact literal under
+    // the same ASCII fold as names. Never interpret FTS operators.
+    final phrase = includeText ? bind('"${term.replaceAll('"', '""')}"') : null;
+    final imageGrant = access == null
+        ? ''
+        : '''
+      AND root_id IN (SELECT root_id FROM peer_root_grants
+        WHERE device_id=${bind(access.deviceId)} AND image_text=1)
+    ''';
 
     // Bound each ordered stream before sorting the combined page. The inner
     // projection fits in the search index, including both optional filters.
@@ -129,19 +143,33 @@ final class LocalSearchRepository {
       WITH prefixes AS (
         SELECT id, folded, 0 AS band FROM $source
         WHERE folded >= ?1 $prefixEnd $filters
-          ${continuingSubstring ? 'AND 0' : key}
+          ${continuingSubstring || continuingImages ? 'AND 0' : key}
         ORDER BY folded, id LIMIT $n
       ), substrings AS (
         SELECT id, folded, 1 AS band FROM $source
         WHERE instr(folded, ?1) > 1 $filters
-          ${continuingSubstring ? key : ''}
+          ${continuingImages
+        ? 'AND 0'
+        : continuingSubstring
+        ? key
+        : ''}
         ORDER BY folded, id LIMIT ($n - (SELECT count(*) FROM prefixes))
+      ), images AS (
+        SELECT id, folded, 2 AS band FROM ocr_fts
+        CROSS JOIN ocr_items o ON o.ticket=ocr_fts.rowid CROSS JOIN files ON id=o.file_id
+        WHERE ${includeText ? 'ocr_fts MATCH $phrase' : '0'} AND o.state='ready'
+          AND instr(lower(o.body),?1)>0 AND instr(folded,?1)=0
+          $filters $imageGrant ${continuingImages ? key : ''}
+        ORDER BY folded,id LIMIT ($n - (SELECT count(*) FROM prefixes)
+          - (SELECT count(*) FROM substrings))
       ), page AS MATERIALIZED (
-        SELECT * FROM prefixes UNION ALL SELECT * FROM substrings
+        SELECT * FROM prefixes UNION ALL SELECT * FROM substrings UNION ALL SELECT * FROM images
         ORDER BY band, folded, id LIMIT $n
       )
       SELECT f.id,f.root_id,f.name,f.extension,f.size_bytes,f.modified_at,
         r.status,p.folded,p.band,
+        CASE WHEN p.band=2 THEN (SELECT substr(body,max(1,instr(lower(body),?1)-36),160)
+          FROM ocr_items WHERE file_id=p.id) END AS snippet,
         (r.platform='android' OR f.object_evidence IS NOT NULL) AS observed FROM page p JOIN files f ON f.id=p.id
         JOIN indexed_roots r ON r.id=f.root_id
       ORDER BY p.band,p.folded,p.id
@@ -166,7 +194,10 @@ final class LocalSearchRepository {
               ? null
               : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true),
           rootStatus: IndexedRootStatus.values.byName(row['status'] as String),
-          match: row['band'] == 1
+          snippet: row['snippet'] as String?,
+          match: row['band'] == 2
+              ? FilenameMatch.imageText
+              : row['band'] == 1
               ? FilenameMatch.substring
               : row['folded'] == term
               ? FilenameMatch.exact

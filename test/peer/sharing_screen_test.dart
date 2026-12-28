@@ -197,7 +197,7 @@ void main() {
         );
         await tap(t, 'Allow searches');
         await tap(t, 'Allow search');
-        expect(values(t), [true, false]);
+        expect(values(t), [true, false, false]);
         expect(find.textContaining('Permissions saved'), findsOneWidget);
         await tap(t, 'Allow downloads');
         expect(
@@ -205,15 +205,27 @@ void main() {
           findsOneWidget,
         );
         await tap(t, 'Cancel');
-        expect(values(t), [true, false]);
+        expect(values(t), [true, false, false]);
         await tap(t, 'Allow downloads');
         await tap(t, 'Allow download');
-        expect(values(t), [true, true]);
+        expect(values(t), [true, true, false]);
         await tap(t, 'Allow downloads');
-        expect(values(t), [true, false]);
+        expect(values(t), [true, false, false]);
         await tap(t, 'Allow downloads');
         await tap(t, 'Allow download');
-        expect(values(t), [true, true]);
+        expect(values(t), [true, true, false]);
+        await tap(t, 'Allow image text searches');
+        expect(find.textContaining('retain snippets'), findsOneWidget);
+        await tap(t, 'Cancel');
+        expect(values(t), [true, true, false]);
+        await tap(t, 'Allow image text searches');
+        await tap(t, 'Allow image text');
+        expect(values(t), [true, true, true]);
+        await tap(t, 'Allow downloads');
+        expect(values(t), [true, false, true]);
+        await tap(t, 'Allow downloads');
+        await tap(t, 'Allow download');
+        expect(values(t), [true, true, true]);
         available = false;
         await t.tap(find.byTooltip('Refresh permissions'));
         await flush(t);

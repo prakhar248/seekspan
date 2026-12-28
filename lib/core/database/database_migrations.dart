@@ -2,8 +2,9 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'database_exception.dart';
 import 'database_schema.dart';
+import 'ocr_schema.dart';
 
-const currentSchemaVersion = 6;
+const currentSchemaVersion = 7;
 
 int migrateDatabase(Database database) {
   final version = _readSupportedVersion(database);
@@ -34,6 +35,8 @@ int migrateDatabase(Database database) {
           database.execute(
             'ALTER TABLE staged_files ADD COLUMN object_evidence TEXT',
           );
+        case 7:
+          database.execute(createImageText);
       }
       database.execute('PRAGMA user_version = $target');
     }

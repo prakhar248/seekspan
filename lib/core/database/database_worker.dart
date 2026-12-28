@@ -105,6 +105,12 @@ DatabaseCapabilities _configureDatabase(Database database) {
     );
   }
   inWriteTransaction(database, () {
+    // Recovery is only safe after exclusive ownership. Quarantine repeated
+    // interruptions (including a process death in a native decoder).
+    database.execute("""
+      UPDATE ocr_items SET state=CASE WHEN attempts>=3 THEN 'interrupted'
+        ELSE 'pending' END WHERE state='running'
+    """);
     database.execute(
       "UPDATE index_runs SET status='interrupted' WHERE status='running'",
     );

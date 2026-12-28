@@ -138,13 +138,16 @@ void main() {
     }
     await tester.sendKeyEvent(LogicalKeyboardKey.f3);
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextField, 'File name'), findsOneWidget);
+    expect(
+      find.widgetWithText(TextField, 'File name or image text'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Launches into editable local search', (tester) async {
     await _launch(tester, const Size(390, 844));
 
-    final input = find.widgetWithText(TextField, 'File name');
+    final input = find.widgetWithText(TextField, 'File name or image text');
     expect(input, findsOneWidget);
     expect(find.text('This device'), findsOneWidget);
     expect(find.text('Find your files'), findsOneWidget);

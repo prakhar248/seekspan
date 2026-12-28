@@ -199,6 +199,9 @@ Future<void> _runWindowsTransfer(
 }
 
 class AndroidStorage implements TransferStorage {
+  AndroidStorage({this.images = false});
+  final bool images;
+  static const _images = MethodChannel('com.seekspan.seekspan/imageSource');
   static const _channel = MethodChannel('com.seekspan.seekspan/transfer');
   static Future<bool> supported() async {
     if (!Platform.isAndroid) return true;
@@ -222,7 +225,10 @@ class AndroidStorage implements TransferStorage {
   }
 
   Future<T?> _call<T>(String method, [Map<String, Object?> args = const {}]) =>
-      _channel.invokeMethod<T>(method, {'session': _id, ...args});
+      (images ? _images : _channel).invokeMethod<T>(method, {
+        'session': _id,
+        ...args,
+      });
   @override
   Future<void> open(Map<String, Object?> observation) =>
       _call<void>('open', observation);

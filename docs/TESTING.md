@@ -1,5 +1,66 @@
 # Testing and benchmarks
 
+## Image text
+
+Use synthetic data and separate installation identities. Keep existing installations and grants untouched. The fixture set in test/fixtures/ocr contains generated images of a fictional exam schedule in five encodings, one blank page and one rotated JPEG with EXIF orientation. No user files or photographs.
+
+### Automated OCR checks
+
+Run from the repository root with the [native prerequisites](ARCHITECTURE.md#building-the-ocr-library). On Windows use the following commands sequentially. The Flutter test process can keep the SQLite DLL open while another invocation tries to rebuild it.
+
+```powershell
+flutter pub get --enforce-lockfile
+dart format --output=none --set-exit-if-changed lib test tool
+flutter analyze --no-pub
+flutter build windows --release --no-pub
+flutter test --no-pub -j 2 --dart-define=OCR_LIBRARY=build/windows/x64/runner/Release/seekspan_ocr.dll
+flutter test --no-pub -r expanded tool/benchmark_ocr_test.dart
+flutter build apk --release --target-platform android-arm64 --no-pub
+```
+
+The ordinary suite uses an injected engine for controller checks and real SQLite. It exercises v6 upgrade rollback and preservation, recovery, bounds, cancellation, retries, empty and permanent failures, ranking, keysets, filters, duplicates, snippets, consent, TLS and protocol validation. test/ocr/native_test.dart requires OCR_LIBRARY. Without that argument it reports a skip. Repeat with the Debug DLL. Neither host suite exercises a real phone picker. Use [internal packaging](INTERNAL_RELEASE.md) to check the final version-preserving ARM64 split, permissions, signature, backup rules, DLL, SO, model digest and notices.
+
+For Android use the [isolated Gradle override](#android-saf-validation) with a new unused application ID. Set -Ptarget=tool/ocr_smoke.dart and -Ptarget-platform=android-arm64 for a smoke build. The fixture renders synthetic text in memory, exercises Dart FFI with packaged assets and a private disposable v7 database, and reports only a fixed status, timing and RSS. Check the APK identity with aapt before installation. Start the package's com.seekspan.seekspan.MainActivity and filter logcat to that PID and SeekspanOcr. A PASS requires recognition and an image-text search hit. For a network-denied release test use an isolated release manifest overlay that removes android.permission.INTERNET with tools:node="remove". Confirm absence in the compiled manifest before installing. Keep this overlay outside production. Run :app:assembleDebug and :app:assembleDebugAndroidTest separately with -Ptarget=lib/main.dart, verify both IDs and the instrumentation target, then run AndroidJUnitRunner against the disposable package. Remove both packages afterwards.
+
+### Benchmark protocol
+
+The Windows harness imports four copies of the 930 × 230 schedule in each of five encodings, an EXIF-rotated JPEG and a blank PNG. It uses the system Arial font to render eight additional timetable screenshots and pages in memory before timing. Sparse and dense layouts each run at 1080 × 1920, 1920 × 1080, 1600 × 2200 and 3000 × 4000. The font stays on the host. One fresh engine is reused for all 30 images. The stopwatch for each recognition includes decode, preprocessing, isolate traffic and native processing. Throughput includes claims, guarded reads and commits after metadata scan. Poll process RSS every 20 ms while processing. Report nearest-rank p50 and p95 over 30 recognition calls and 50 warm local searches. Repeat a complete scan, assert zero queued work, change one file and delete another. Measure uncompressed runner directory bytes and the same Flutter ARM64 APK command on each revision. Keep the Gradle split measurement separate. These synthetic workloads measure wiring, overhead and the effect of larger rasters. They cannot characterize camera photos or sustained battery, temperature, accuracy and memory behavior.
+
+### Local validation on 26 December 2026
+
+The OCR branch started at 002716c. Flutter 3.50.2 and Dart 3.14.2 used the locked packages. The Windows tests loaded the built native library from an absolute path. No Tesseract executable was on PATH. A separate Windows process loaded the DLL in a fresh temporary directory with an empty PATH and no TESSDATA_PREFIX, initialized it with the model from the ZIP and recognized the synthetic BMP. Dependency inspection found only Windows system and Visual C++ runtime imports for the DLL. The ARM64 shared library imports libc, libdl and libm. Both release formats include the same 4,113,088-byte English asset with the pinned digest.
+
+**Windows host.** Locked resolution, repository formatting and Flutter analysis passed. The suite using the release DLL passed 452 tests with two skips. One check runs on non-Windows hosts and Windows denied symlink creation for another fixture. Ten focused tests passed with the debug DLL. After adding a separate pause and confirmed deletion widget test, all 11 focused tests passed with the release DLL. These runs overlap with the full suite. Three Python packaging tests passed. The host exercised a real NTFS scan and real Tesseract, plus authenticated loopback search, grant changes and original download regression tests. The peer authorization tests seed synthetic text independently of recognition. They do not establish physical interoperability.
+
+**One Windows benchmark run.** Flutter test host with release DLL, synthetic files only. All 29 text images matched the expected phrase and the blank page produced no text. The unchanged refresh queued no jobs. After modifying one image and deleting another, 27 hits remained and only the changed image was queued. Results are observations on this machine, with no claim about recognition accuracy on arbitrary images.
+
+| Measurement | Observed |
+| --- | ---: |
+| Initialization including model load | 592 ms |
+| Claim, read, recognize and commit 30 files after scan | 15.772 s, 1.90 images/s |
+| Decode and recognize p50 / p95 | 202.59 / 1,658.77 ms |
+| Process RSS before initialization / sampled peak | 142.36 / 279.80 MiB |
+| First page of local search p50 / p95 | 7.76 / 9.53 ms |
+| Full unchanged scan and publication | 60.96 ms |
+
+RSS includes the test runtime, fixture generation caches and native libraries. Sampling can miss peaks. It does not measure a per-image limit.
+
+| Artifact measured with the same command | Baseline bytes | OCR bytes | Change in bytes |
+| --- | ---: | ---: | ---: |
+| Windows x64 release runner directory including build manifest | 32,888,553 | 39,047,228 | +6,158,675 |
+| Flutter release APK targeting ARM64 before splitting | 22,628,136 | 27,525,476 | +4,897,340 |
+
+These deltas cover the entire feature. The release DLL is 1,931,776 bytes. The ARM64 SO is 2,991,856 bytes before APK compression. The internal Windows ZIP is 16,828,526 bytes. The separately staged, version-preserving ARM64 APK is 27,980,071 bytes. The package verifier checked the file allowlists, application identities, signature policy, notices, model digest and Android backup exclusions. Both staged SHA-256 checksums were independently recomputed. The intermediate Flutter APK is for size comparison only.
+
+**Physical Android 16, OnePlus CPH2661, ARM64.** Separate, freshly installed synthetic packages recognized the rendered PNG and found it in a real SQLite image-text query. Debug observed 697 ms initialization and 216 ms recognition. Release with INTERNET absent from the compiled manifest observed 423 ms initialization and 33 ms recognition, with a process RSS sample of 221,425,664 bytes after cleanup. These single observations do not measure typical phone performance. Radio settings were unchanged. An initial instrumentation run against the headless smoke target timed out on a camera activity test. With the normal application entry point under the disposable ID, all 36 instrumentation tests passed. The test packages were removed. This evidence covers the engine, synthetic database path and existing native tests. It does not exercise an end-to-end SAF image import or real camera pairing.
+
+### Physical acceptance still required
+
+1. On clean disposable accounts install the normal artifacts. Disconnect internet access. Use My folders to choose only a generated NTFS directory and a local Android SAF tree with test/fixtures/ocr. Keep a neighboring folder private. Confirm names work before recognition.
+2. On each device enable image reading only for the intended folder. Hide, resume, pause, restart and check counts and **Operating Systems** results. Check snippets, keyboard focus, screen readers, large text and both themes. Refresh after modifying and deleting images. Revoke the actual persisted read, resume and check that image text is purged while historical filenames follow existing policy.
+3. On an isolated LAN pair in both roles, verify both fingerprints and keep apps visible. Confirm no snippet with only search permission, then enable image text on one root. Request an original only after separately granting downloads. Verify its digest. Revoke while a query is pending and test a stale cursor, a new pairing and an overlapping private tree. Check both directions.
+4. Test resource pressure on disposable storage, a provider that becomes unavailable, compressed TIFF and HEIF exclusions, low contrast, larger photos, thermal throttling and interruption during recognition. Confirm pause retains earlier results and removal eliminates them without touching the image.
+
 ## Internal release preparation
 
 Milestone 15.2, 21–22 December 2026. The checkout was clean at 62c561111a88e794c52a315c34d697151816cd96 on fix/release-readiness. The expected preparation branch was absent. Fetched main and verified merge #17 at 4764ae1c2be184398a9513f3c0048987de003b9b had the same tree before creating chore/release-preparation locally. Results refer to the uncommitted changes on that base. No candidate tags, hosted run or publication. See the [package guide](INTERNAL_RELEASE.md).

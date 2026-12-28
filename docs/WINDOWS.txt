@@ -11,4 +11,6 @@ Extract the entire ZIP into a new local folder. Keep the DLLs and data directory
 3. Use Folder sharing to allow search and, separately, retrieval. Search the paired device. Choose Download and select an empty local NTFS folder. Keep both apps visible. Check Transfers for verification on the receiver.
 4. Disable sharing or revoke trust in Devices. Close both apps before switching builds. Removing this ZIP does not erase account data or copies on another device.
 
+For offline image text, select synthetic folders in Settings → Image text and enable reading. Enabling search on a paired device leaves image snippets private until you confirm their separate permission. Pausing recognition keeps indexed text searchable.
+
 Read docs/PRIVACY.txt, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.txt and FLUTTER_NOTICES.txt in this package. About and licenses are also available offline under Settings.

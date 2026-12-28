@@ -19,7 +19,11 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-internal class TransferChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
+// A separate bounded worker and session prevent local image reads from
+// occupying the authenticated sender's source slot. Both use SafSource.
+internal class ImageSourceChannel : TransferChannel(images = true)
+
+internal open class TransferChannel(private val images: Boolean = false) : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
     private val main = Handler(Looper.getMainLooper())
     private val worker = object : ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue(6)) {
         // Drain accepted operations before cleanup, even when the queue was
@@ -42,11 +46,13 @@ internal class TransferChannel : FlutterPlugin, ActivityAware, MethodChannel.Met
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
         permissions = SafPermissionManager(context)
-        channel = MethodChannel(binding.binaryMessenger, "com.seekspan.seekspan/transfer")
+        val name = if (images) "imageSource" else "transfer"
+        channel = MethodChannel(binding.binaryMessenger, "com.seekspan.seekspan/$name")
         channel.setMethodCallHandler(this)
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        if (images) return
         val registry = (binding.activity as ActivityResultRegistryOwner).activityResultRegistry
         picker = registry.register(key, ActivityResultContracts.StartActivityForResult()) { reply ->
             val (id, result) = picking ?: return@register
@@ -99,6 +105,9 @@ internal class TransferChannel : FlutterPlugin, ActivityAware, MethodChannel.Met
         val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         if (call.method == "supported") return result.success(supported)
         if (!supported) return result.error("unsupported", null, null)
+        if (images && call.method !in setOf("open", "read", "digest", "checkRead", "close", "interrupt")) {
+            return result.error("invalid", null, null)
+        }
         val args = call.arguments as? Map<*, *>
         val id = args?.get("session") as? String
         if (id == null || id.length != 36) return result.error("invalid", null, null)

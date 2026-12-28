@@ -18,6 +18,8 @@ import 'package:seekspan/features/sharing/data/sharing_repository.dart';
 import 'package:seekspan/core/networking/protocol/search_message.dart';
 import 'package:seekspan/features/search/data/remote_search_handler.dart';
 
+import 'package:seekspan/features/ocr/data/ocr_repository.dart';
+
 import 'peer_lab.dart';
 
 class _LostReply extends SharingRepository {
@@ -168,6 +170,7 @@ void main() {
     late RemoteSearchHandler handler;
     Future<SearchReply> ask({
       String query = 'note',
+      bool images = false,
       String? cursor,
       String? ext,
       int limit = 1,
@@ -178,7 +181,13 @@ void main() {
       return client.transport.search(
         owner.endpoint,
         client.policy.trustedPin(owner.id)!,
-        SearchRequest(query, limit: limit, cursor: cursor, extension: ext),
+        SearchRequest(
+          query,
+          limit: limit,
+          cursor: cursor,
+          extension: ext,
+          imageText: images,
+        ),
         token ?? SearchCancellation(),
       );
     }
@@ -239,6 +248,64 @@ void main() {
         expect((await ask(cursor: next)).available, isFalse);
       },
     );
+
+    test('image snippets need explicit protocol and per-relationship consent', () async {
+      final ocr = OcrRepository(owner.db);
+      await ocr.enable(true);
+      for (final r in [child, parent]) {
+        await ocr.enroll(r.id);
+        for (final name in ['a.jpg', 'b.jpg']) {
+          await owner.db.execute(
+            """INSERT INTO files(root_id,name,locator,extension,indexed_at,size_bytes,modified_at,object_evidence)
+            VALUES(?,?,?,'jpg',1,42,3,'synthetic')""",
+            [r.id, name, 'private-$name'],
+          );
+          final job = (await ocr.claim())!;
+          await ocr.finish(
+            job,
+            result: (
+              text:
+                  'Operating Systems ${r == child ? 'DENIED' : 'Schedule'} ${'x' * 400}',
+              confidence: 90,
+            ),
+          );
+        }
+      }
+      await save(parent, Grant.searchAndRetrieve);
+      await save(child, Grant.search);
+      Future<SearchReply> images({String? cursor}) => ask(
+        query: 'Operating Systems',
+        images: true,
+        ext: 'jpg',
+        cursor: cursor,
+      );
+      expect((await images()).hits, isEmpty);
+      await save(parent, Grant.searchImages);
+      expect((await ask(query: 'Operating Systems')).hits, isEmpty);
+      final first = await images();
+      expect(
+        first.hits.single.snippet,
+        startsWith('Operating Systems Schedule'),
+      );
+      expect(first.hits.single.snippet!.runes.length, lessThanOrEqualTo(160));
+      expect(first.hits.single.reference, isNull);
+      expect(first.encode(), isNot(contains('private-')));
+      expect(first.encode(), isNot(contains('DENIED')));
+      expect((await images(cursor: first.next)).hits.single.name, 'b.jpg');
+      final key = (await images()).next!;
+      await save(parent, Grant.searchImagesAndRetrieve);
+      expect((await images(cursor: key)).available, isFalse);
+      expect((await images()).hits.single.reference, isNotNull);
+      probe = (_, _) async => false;
+      expect((await images()).available, isFalse);
+      probe = (_, _) async => true;
+      await ocr.remove(parent.id);
+      expect((await images()).hits, isEmpty);
+      expect(
+        (await store.read(peer(), rootId: parent.id)).rows.single.grant,
+        Grant.searchAndRetrieve,
+      );
+    });
 
     test('publication and identical regrant invalidate keysets', () async {
       await save(parent, Grant.search);

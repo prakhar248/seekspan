@@ -142,6 +142,8 @@ class _AppShellState extends State<AppShell> {
         transfers: widget.services.transfers,
       ),
       _Destination.settings => SettingsScreen(
+        ocr: widget.services.ocr,
+        index: widget.services.index,
         themeMode: widget.themeMode,
         onThemeModeChanged: widget.onThemeModeChanged,
       ),
